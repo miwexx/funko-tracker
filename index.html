@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1b2f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Funko">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<title>Funko Tracker</title>
+</head><body>
+<header><h1>Funko Tracker</h1><button id="gear" aria-label="Settings">⚙︎</button></header>
+<section id="stats"></section>
+<div class="bar"><input id="q" placeholder="Search collection"><select id="sort"><option value="name">Name</option><option value="value">Value</option><option value="added">Newest</option></select></div>
+<main id="list"></main>
+<button id="add" class="fab">＋</button>
+<dialog id="dlg"></dialog>
+<dialog id="settings">
+<form method="dialog"><h2>Settings</h2>
+<label>OpenAI API key (for photo scan; stored only on this phone)<input id="key" type="password" placeholder="sk-..."></label>
+<label>Vision model<input id="model" value="gpt-4o-mini"></label>
+<div class="row"><button type="button" id="export">Export JSON</button><button type="button" id="import">Import JSON</button></div>
+<input type="file" id="importFile" accept="application/json" hidden>
+<div class="row"><button value="ok" id="saveSet">Save</button><button value="x">Close</button></div></form>
+</dialog>
+<script src="app.js"></script>
+</body></html>
