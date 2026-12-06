@@ -14,6 +14,7 @@ const uniq=(list,k)=>[...new Set(list.map(i=>i[k]).filter(Boolean))].sort((a,b)=
 const isChase=i=>/chase/i.test(((i.type||'')+' '+(i.notes||'')).replace(/non[- ]?chase/gi,''));
 const isPng=p=>String(p||'').startsWith('data:image/png');
 const migrate=l=>l.map(i=>('theme' in i)?i:Object.assign(blank(),i,{collection:i.franchise||'',type:String(i.rarity||'COMMON').toUpperCase()}));
+const APP_VER='2026-12-06.1';
 $('#sort').insertAdjacentHTML('beforeend',`<option value='nophoto'>No photo first</option>`);
 
 const ICON_SVG=`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#3b82f6'/><stop offset='1' stop-color='#7c3aed'/></linearGradient><linearGradient id='hd' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffffff'/><stop offset='1' stop-color='#dfe3ee'/></linearGradient></defs><rect width='512' height='512' fill='url(#bg)'/><ellipse cx='256' cy='452' rx='128' ry='20' fill='#000' opacity='.28'/><rect x='170' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='278' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='194' y='318' width='124' height='96' rx='30' fill='#ff8a00'/><rect x='122' y='70' width='268' height='266' rx='96' fill='url(#hd)'/><circle cx='204' cy='200' r='34' fill='#14102e'/><circle cx='308' cy='200' r='34' fill='#14102e'/><circle cx='216' cy='186' r='11' fill='#fff'/><circle cx='320' cy='186' r='11' fill='#fff'/></svg>`;
@@ -174,12 +175,28 @@ async function cloudPull(since=0){
  return s.docs.map(d=>d.data());
 }
 const lastPull=()=>+localStorage.getItem('funko_pull')||0;
+const dirtyGet=()=>{try{return JSON.parse(localStorage.getItem('funko_dirty')||'{}')}catch{return {}}};
+const markDirty=(id,k)=>{const o=dirtyGet();o[id]=k;localStorage.setItem('funko_dirty',JSON.stringify(o))};
+let flushing=false;
+async function flushDirty(){
+ if(!cloudOn()||flushing)return;
+ const o=dirtyGet(),ids=Object.keys(o);
+ if(!ids.length)return;
+ flushing=true;
+ try{
+  await cloudPush(items.filter(i=>o[i.id]==='u'));
+  await cloudRemove(ids.filter(id=>o[id]==='d'));
+  const n=dirtyGet();ids.forEach(id=>{if(n[id]===o[id])delete n[id]});
+  localStorage.setItem('funko_dirty',JSON.stringify(n));
+ }finally{flushing=false}
+}
 async function syncNow(full){
  if(syncing)return;
  const msg=t=>{const e=$('#syncMsg');if(e)e.textContent=t;$('#prog').textContent=t};
  if(!cloudOn()){msg('Not signed in.');return}
  syncing=true;
  try{
+  await flushDirty();
   const since=full?0:Math.max(0,lastPull()-60000);
   if(!since)msg('Syncing…');
   const raw=await cloudPull(since);
@@ -205,7 +222,36 @@ async function syncNow(full){
  syncing=false;
 }
 const autoSync=()=>{if(cloudOn()&&Date.now()-(+localStorage.getItem('funko_last')||0)>20000)syncNow(false)};
-const push1=it=>{it.updated=Date.now();save();cloudPush([it]).catch(e=>{$('#prog').textContent='Cloud save failed: '+e.message})};
+const push1=it=>{it.updated=Date.now();save();markDirty(it.id,'u');flushDirty().catch(()=>{$('#prog').textContent='Saved on this device. Will upload when you are back online.'})};
+window.addEventListener('online',()=>{if(cloudOn())syncNow(false)});
+
+let pendingVer=null;
+async function checkUpdate(){
+ try{
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),6000);
+  const r=await fetch('app.js?nc='+Date.now(),{cache:'no-store',signal:ctl.signal});
+  clearTimeout(tm);
+  if(!r.ok)return 'err';
+  const m=(await r.text()).match(/const APP_VER='([^']+)'/);
+  if(m&&m[1]!==APP_VER){pendingVer=m[1];tryApply();return m[1]}
+  return null;
+ }catch{return 'err'}
+}
+async function reloadNow(){
+ try{const k=await caches.keys();await Promise.all(k.map(x=>caches.delete(x)))}catch{}
+ location.reload();
+}
+function tryApply(){
+ if(!pendingVer||document.querySelector('dialog[open]'))return;
+ if(sessionStorage.getItem('funko_upd')!==pendingVer){sessionStorage.setItem('funko_upd',pendingVer);reloadNow();return}
+ if($('#updBar'))return;
+ const b=document.createElement('button');
+ b.id='updBar';b.textContent='Update ready. Tap to refresh';
+ b.style.cssText='position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:99999;padding:12px;border:0;border-radius:14px;font-weight:700;background:linear-gradient(135deg,#ffb703,#fb8500);color:#1a1100;box-shadow:0 6px 20px #0008';
+ b.onclick=reloadNow;
+ document.body.appendChild(b);
+}
+document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>setTimeout(tryApply,400)));
 
 const authErr=e=>({'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'No account with that email.','auth/email-already-in-use':'That email already has an account. Tap Sign in instead.','auth/weak-password':'Password must be at least 6 characters.','auth/invalid-email':'That email does not look right.','auth/network-request-failed':'No connection. Try again when you are online.','auth/too-many-requests':'Too many tries. Wait a few minutes.','auth/operation-not-allowed':'Email and password sign-in is not turned on in Firebase.'}[e.code]||e.message);
 const lgSay=(t,ok)=>{const m=$('#lgMsg');m.textContent=t;m.classList.toggle('ok',!!ok)};
@@ -446,7 +492,7 @@ function openEditor(src,forceNew){
   const nx=o.slice(k+1).find(x=>!x.photo)||o.find(x=>!x.photo&&x.id!==it.id);
   if(nx)openEditor(nx);else d.close();
  };
- if($('#rm'))$('#rm').onclick=()=>{if(confirm('Delete this Pop?')){items=items.filter(x=>x.id!==it.id);save();if(cloudOn())cloudRemove([it.id]).catch(()=>{});render();d.close()}};
+ if($('#rm'))$('#rm').onclick=()=>{if(confirm('Delete this Pop?')){items=items.filter(x=>x.id!==it.id);save();if(cloudOn()){markDirty(it.id,'d');flushDirty().catch(()=>{})}render();d.close()}};
  openSheet(d);
 }
 
@@ -468,6 +514,12 @@ function openInfo(){
 }
 
 $('#settings .pad').insertAdjacentHTML('afterbegin',`<div class='card'><b>Photos</b><div class='note' style='margin:6px 0'>Remove the white background from photos you already added.</div><button type='button' class='btn sec full' id='cutAll'>Remove white backgrounds</button><div id='cutMsg'></div></div>`);
+$('#settings .pad').insertAdjacentHTML('beforeend',`<div class='card'><b>App version</b><div class='note' style='margin:6px 0'>Version ${APP_VER}</div><button type='button' class='btn sec full' id='chkUpd'>Check for updates</button><div id='updMsg' class='note' style='margin-top:8px'></div></div>`);
+$('#chkUpd').onclick=async()=>{
+ const m=$('#updMsg');m.textContent='Checking…';
+ const v=await checkUpdate();
+ m.textContent=v==='err'?'Could not check. You may be offline.':v?'Update found. The app refreshes when you close Settings.':'You have the latest version.';
+};
 $('#cutAll').onclick=async()=>{
  const m=$('#cutMsg'),todo=items.filter(i=>i.photo&&!isPng(i.photo));
  let n=0;
@@ -500,8 +552,9 @@ $('#importFile').onchange=async e=>{try{items=migrate(JSON.parse(await e.target.
 
 const refresh=()=>{render();const d=document.querySelector('dialog[open]');if(d){d.style.visibility='hidden';void d.offsetHeight;d.style.visibility=''}};
 window.addEventListener('pageshow',refresh);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();autoSync()}});
-setInterval(()=>{if(!document.hidden)autoSync()},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();autoSync();checkUpdate()}});
+setInterval(()=>{if(!document.hidden){autoSync();checkUpdate()}},300000);
+setTimeout(checkUpdate,3000);
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 (async()=>{

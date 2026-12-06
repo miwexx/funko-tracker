@@ -1,8 +1,19 @@
-const C='funko-v5';
+const C='funko-v6';
 const A=['./','index.html','app.js','style.css','manifest.webmanifest','icon.svg'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(A)));self.skipWaiting()});
+self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(A)).catch(()=>{}));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
 self.addEventListener('fetch',e=>{
- if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
- e.respondWith(fetch(e.request).then(r=>{const c=r.clone();caches.open(C).then(x=>x.put(e.request,c));return r}).catch(()=>caches.match(e.request)));
+ const u=new URL(e.request.url);
+ if(e.request.method!=='GET'||u.origin!==location.origin||u.searchParams.has('nc'))return;
+ e.respondWith((async()=>{
+  const c=await caches.open(C);
+  try{
+   const r=await Promise.race([fetch(e.request),new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),4000))]);
+   if(r&&r.ok)c.put(e.request,r.clone());
+   return r;
+  }catch(err){
+   const m=(await c.match(e.request,{ignoreSearch:true}))||(e.request.mode==='navigate'?await c.match('index.html'):null);
+   return m||new Response('Offline',{status:503,headers:{'Content-Type':'text/plain'}});
+  }
+ })());
 });
