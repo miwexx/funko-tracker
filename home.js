@@ -94,14 +94,27 @@ function refresh(){
  $$('hmChk').classList.toggle('on',view==='check');
  $$('hmChk').style.display=c.chk?'':'none';
  const empty=view==='want'&&c.want===0;
+ const hideTop=empty||view==='check';
  const e=$$('hmEmpty');
  e.style.display=empty?'block':'none';
  e.textContent=empty?'Nothing on your wishlist yet.':'';
  $$('hmRecSec').style.display=(view==='own'&&c.total>0)?'':'none';
- ['.bar','.filters','#flt','#list'].forEach(sel=>{const el=document.querySelector(sel);if(el)el.style.display=empty?'none':''});
+ ['.bar','.filters','#flt'].forEach(sel=>{const el=document.querySelector(sel);if(el)el.style.display=hideTop?'none':''});
+ const lst=$$('list');
+ if(lst)lst.style.display=empty?'none':'';
  filterCheck();
 }
-function go(v){view=v;refresh()}
+function go(v){
+ if(v==='check'&&view!=='check'){
+  F.theme='';F.collection='';F.type='';
+  const q=$$('q');if(q)q.value='';
+  view=v;
+  try{render()}catch(e){}
+  refresh();
+  return;
+ }
+ view=v;refresh();
+}
 function openPop(id){
  const it=items.find(i=>i.id===id);if(!it)return;
  openEditor(it);openSheet($$('dlg'));
