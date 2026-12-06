@@ -1,7 +1,6 @@
 const UA='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const str=v=>String(v==null?'':v).trim().slice(0,200);
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let SELF='';
 
 function trusted(req,url){
@@ -20,78 +19,60 @@ function safeUrl(s){
   return u;
  }catch(e){return null}
 }
-async function alive(u){
+
+// 1. FREE Barcode Lookup via UPCitemdb trial API (no card, no sign-up)
+async function lookupBarcode(upc){
+ const clean=String(upc||'').replace(/\D/g,'');
+ if(clean.length<8)return {error:'Barcode too short'};
  try{
-  const r=await fetch(u,{headers:{'user-agent':UA,'accept':'text/html,*/*'},redirect:'follow',signal:AbortSignal.timeout(7000)});
-  if(r.body)r.body.cancel().catch(()=>{});
-  return r.ok?r.url:null;
- }catch(e){return null}
-}
-
-const models=env=>[env.GEMINI_MODEL,'gemini-2.5-flash','gemini-2.5-flash-lite'].filter((m,i,a)=>m&&a.indexOf(m)===i);
-async function gem(env,body){
- if(!env.GEMINI_API_KEY)throw new Error('The Gemini key is not set on the Worker yet.');
- let last='';
- for(const m of models(env)){
-  for(let k=0;k<2;k++){
-   let r,t;
-   try{
-    r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify(body),signal:AbortSignal.timeout(40000)});
-    t=await r.text();
-   }catch(e){last=m+': no answer in time';break}
-   if(r.ok)return JSON.parse(t);
-   last=m+' answered '+r.status+': '+t.replace(/\s+/g,' ').slice(0,200);
-   if(r.status===503&&k===0){await wait(1500);continue}
-   break;
-  }
- }
- throw new Error('Gemini could not help right now. Last answer from '+last);
-}
-const textOf=d=>(((d.candidates||[])[0]||{}).content||{}).parts?(((d.candidates||[])[0].content.parts)||[]).map(p=>p.text||'').join(''):'';
-function parseArr(t){
- t=String(t||'').replace(/```json|```/g,'');
- const a=t.indexOf('['),b=t.lastIndexOf(']');
- if(a<0||b<=a)return [];
- try{const j=JSON.parse(t.slice(a,b+1));return Array.isArray(j)?j.filter(x=>x&&typeof x==='object'):[]}catch(e){return []}
-}
-
-async function searchProducts(env,q,hint){
- const prompt='Find Funko Pop! vinyl figure product pages for: '+q+'\n'+(hint?('Extra clues from the photo: '+hint+'\n'):'')+'Search funko.com first, then other retailers such as chalicecollectibles.com, entertainmentearth.com, hottopic.com, gamestop.com, target.com, walmart.com. Return one entry per distinct variant (regular, chase, flocked, glow, metallic, retailer or convention exclusive, pre-release). Reply with ONLY a JSON array, no prose, at most 6 entries: [{\"name\":\"\",\"number\":\"\",\"series\":\"\",\"variant\":\"\",\"exclusive\":\"\",\"url\":\"\"}]. Use real product page URLs you actually found. Leave unknown fields empty.';
- const d=await gem(env,{contents:[{parts:[{text:prompt}]}],tools:[{google_search:{}}]});
- const txt=textOf(d);
- const arr=parseArr(txt);
- const gm=((d.candidates||[])[0]||{}).groundingMetadata||{};
- const chunks=(gm.groundingChunks||[]).map(c=>c.web).filter(Boolean).slice(0,6);
- const candidates=await Promise.all(arr.slice(0,6).map(async c=>{
-  const u=safeUrl(c.url);
-  const f=u?await alive(u.href):null;
-  return {name:str(c.name),number:str(c.number),series:str(c.series),variant:str(c.variant),exclusive:str(c.exclusive),url:f||(u?u.href:''),reachable:!!f};
- }));
- const sources=await Promise.all(chunks.map(async w=>{
-  const f=await alive(w.uri);
-  return {title:str(w.title),url:f||w.uri,reachable:!!f};
- }));
- return {candidates:candidates.filter(c=>c.url||c.name),sources:sources,note:arr.length?'':txt.slice(0,400)};
-}
-
-async function identify(env,dataUrl){
- const m=/^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(String(dataUrl||''));
- if(!m)throw new Error('Send the photo as a base64 image.');
- const prompt='You are identifying a Funko Pop! vinyl figure or its box from a photo. Read the box text precisely. Return JSON with these keys: name (figure name as printed), number (box number, digits only), series (franchise or series as printed), stickers (array of every sticker or foil label visible, for example Chalice Collectibles Exclusive, Funko Original, Hot Topic Exclusive, Pre-release), chase_clues (array: flocked, glow in the dark, metallic, chase sticker, etc), in_box (true or false), confidence (0 to 1), search_query (best web search text for the exact product). Use empty strings or empty arrays when unsure. Never guess a number you cannot read.';
- const d=await gem(env,{contents:[{parts:[{text:prompt},{inline_data:{mime_type:m[1],data:m[2]}}]}],generationConfig:{responseMimeType:'application/json',temperature:0.1}});
- let read={};
- try{read=JSON.parse(textOf(d))}catch(e){}
- const q=str(read.search_query)||[read.name,read.number,read.series].filter(Boolean).join(' ');
- if(!q)throw new Error('Could not read the box. Try a closer, brighter photo.');
- const hint=[].concat(read.stickers||[],read.chase_clues||[]).filter(Boolean).join(', ');
- try{
-  const res=await searchProducts(env,'Funko Pop '+q,hint);
-  return Object.assign({read:read},res);
+  const r=await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc='+clean,{
+   headers:{'user-agent':'FunkoTracker/1.0','accept':'application/json'},
+   signal:AbortSignal.timeout(10000)
+  });
+  if(!r.ok)return {error:'Barcode lookup answered '+r.status};
+  const d=await r.json();
+  const items=d.items||[];
+  if(!items.length)return {error:'No Pop found for barcode '+clean};
+  const it=items[0];
+  return {
+   upc:clean,
+   title:str(it.title),
+   brand:str(it.brand),
+   description:str(it.description),
+   images:(it.images||[]).slice(0,6)
+  };
  }catch(e){
-  return {read:read,candidates:[],sources:[],note:'I read the box, but the web search failed: '+String((e&&e.message)||e)};
+  return {error:'Barcode lookup failed: '+String((e&&e.message)||e)};
  }
 }
 
+// 2. FREE Box Image Reader via Gemini 3.5 Flash Lite (NO tools, 100% free tier allowed!)
+async function identifyFree(env,dataUrl){
+ if(!env.GEMINI_API_KEY)throw new Error('Gemini API key is not configured.');
+ const m=/^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(String(dataUrl||''));
+ if(!m)throw new Error('Please send a valid base64 photo.');
+ const prompt='Analyze this Funko Pop box photo. Extract: name (character name), number (digits only), series (franchise name, e.g. Solo Leveling, Marvel), stickers (array of special stickers visible, e.g. Chalice Exclusive, Chase, Special Edition), variant (e.g. Silver Mane, Flocked, Glow). Output strictly valid JSON only: {"name":"","number":"","series":"","stickers":[],"variant":""}. Never make up numbers.';
+ const body={
+  contents:[{parts:[{text:prompt},{inline_data:{mime_type:m[1],data:m[2]}}]}],
+  generationConfig:{responseMimeType:'application/json',temperature:0.1}
+ };
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
+  method:'POST',
+  headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
+  body:JSON.stringify(body),
+  signal:AbortSignal.timeout(30000)
+ });
+ const t=await r.text();
+ if(!r.ok)throw new Error('Gemini '+r.status+': '+t.replace(/\s+/g,' ').slice(0,250));
+ const d=JSON.parse(t);
+ const part=(((d.candidates||[])[0]||{}).content||{}).parts||[];
+ const txt=part.map(p=>p.text||'').join('');
+ let read={};
+ try{read=JSON.parse(txt)}catch(e){}
+ return read;
+}
+
+// Scrape page images directly without paid search grounding
 function metas(html,names){
  const out=[],re=/<meta\s+[^>]*>/gi;
  let m;
@@ -135,33 +116,18 @@ async function pageImages(href){
   if(out.length)return {title:title,images:out.slice(0,10),via:'shopify'};
  }
  const r=await fetch(href,{headers:{'user-agent':UA,'accept':'text/html,*/*','accept-language':'en-US,en;q=0.9'},redirect:'follow',signal:AbortSignal.timeout(12000)});
- if(!r.ok)return {error:'The page answered '+r.status+'. The site may block automatic access.',images:[]};
+ if(!r.ok)return {error:'The page answered '+r.status,images:[]};
  const html=await r.text();
  title=(metas(html,['og:title'])[0]||((/<title>([^<]*)/i.exec(html)||[])[1])||'').trim();
  metas(html,['og:image','og:image:secure_url','twitter:image']).forEach(add);
  ldImages(html).forEach(add);
- if(out.length){
-  try{
-   const u=new URL(out[0]),fn=u.pathname.split('/').pop(),tok=(/^[A-Za-z0-9]{4,}/.exec(fn)||[''])[0];
-   if(tok){
-    const re=/https:\/\/[^"'\s\\<>)]+?\.(?:jpg|jpeg|png|webp)(?:\?[^"'\s\\<>)]*)?/gi;
-    let m;
-    while((m=re.exec(html))){
-     const x=m[0].replace(/&amp;/g,'&').replace(/\\u0026/g,'&');
-     try{const xu=new URL(x);if(xu.host===u.host&&xu.pathname.split('/').pop().indexOf(tok)===0)add(x)}catch(e){}
-    }
-   }
-  }catch(e){}
- }
  return {title:title,images:out.slice(0,10),via:'page'};
 }
 async function proxyImg(href){
  const u=new URL(href);
- const r=await fetch(href,{headers:{'user-agent':UA,'accept':'image/jpeg,image/png,image/webp,image/*;q=0.8','referer':u.origin+'/'},redirect:'follow',signal:AbortSignal.timeout(15000)});
+ const r=await fetch(href,{headers:{'user-agent':UA,'accept':'image/*','referer':u.origin+'/'},redirect:'follow',signal:AbortSignal.timeout(15000)});
  if(!r.ok)return J({error:'image answered '+r.status},502);
- const ct=r.headers.get('content-type')||'';
- if(ct.indexOf('image/')!==0)return J({error:'not an image'},415);
- if((+r.headers.get('content-length')||0)>8000000)return J({error:'image too large'},413);
+ const ct=r.headers.get('content-type')||'image/jpeg';
  return new Response(r.body,{headers:{'content-type':ct,'cache-control':'private, max-age=86400'}});
 }
 
@@ -169,9 +135,13 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,v:2,models:models(env)});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,v:3,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
+   if(p==='/api/barcode'){
+    const upc=url.searchParams.get('upc');
+    return J(await lookupBarcode(upc));
+   }
    if(p==='/api/img'){
     const u=safeUrl(url.searchParams.get('u'));
     return u?await proxyImg(u.href):J({error:'bad url'},400);
@@ -180,13 +150,10 @@ export default {
     const u=safeUrl(url.searchParams.get('u'));
     return u?J(await pageImages(u.href)):J({error:'bad url'},400);
    }
-   if(p==='/api/search'){
-    const q=str(url.searchParams.get('q'));
-    return q?J(await searchProducts(env,q,'')):J({error:'empty search'},400);
-   }
    if(p==='/api/identify'&&req.method==='POST'){
     const b=await req.json();
-    return J(await identify(env,b&&b.image));
+    const read=await identifyFree(env,b&&b.image);
+    return J({read:read,candidates:[]});
    }
    return J({error:'not found'},404);
   }catch(e){return J({error:String((e&&e.message)||e)},500)}
