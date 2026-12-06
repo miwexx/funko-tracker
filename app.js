@@ -14,6 +14,7 @@ const val=i=>parseFloat(i.value)||0;
 const uniq=(list,k)=>[...new Set(list.map(i=>i[k]).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b)));
 const isChase=i=>/chase/i.test(((i.type||'')+' '+(i.notes||'')).replace(/non[- ]?chase/gi,''));
 const migrate=l=>l.map(i=>('theme' in i)?i:Object.assign(blank(),i,{collection:i.franchise||'',type:String(i.rarity||'COMMON').toUpperCase()}));
+$('#sort').insertAdjacentHTML('beforeend',`<option value='nophoto'>No photo first</option>`);
 
 function parseSold(text){
  const lines=text.split(/\n+/).map(s=>s.trim()).filter(Boolean),out=[];
@@ -50,23 +51,35 @@ function ebayUrl(i){
  return 'https://www.ebay.com/sch/i.html?_nkw='+encodeURIComponent(p.filter(Boolean).join(' '))+'&LH_Sold=1&LH_Complete=1&_sop=13&_sacat=0';
 }
 
+function fitImage(src,max=420){return new Promise((ok,no)=>{const img=new Image();img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.78))};img.onerror=()=>no(new Error('Could not read this image.'));img.src=src})}
+async function clipImage(){
+ if(!navigator.clipboard||!navigator.clipboard.read)throw new Error('Paste is not supported here. Use Add photo instead.');
+ const list=await navigator.clipboard.read();
+ for(const c of list){const t=c.types.find(x=>x.startsWith('image/'));if(t)return fitImage(URL.createObjectURL(await c.getType(t)))}
+ throw new Error('No image on the clipboard. Press and hold an image online, tap Copy, then try again.');
+}
+
 function fillSel(id,label,vals,cur){$(id).innerHTML=`<option value=''>${label}</option>`+vals.map(v=>`<option value='${esc(v)}'${v===cur?' selected':''}>${esc(v)}</option>`).join('')}
 function filtered(){
  const q=$('#q').value.toLowerCase().trim();
  return items.filter(i=>(!F.theme||i.theme===F.theme)&&(!F.collection||i.collection===F.collection)&&(!F.type||i.type===F.type)&&(!q||[i.name,i.collection,i.theme,i.type,i.notes,i.number].join(' ').toLowerCase().includes(q)));
+}
+function view(){
+ const l=filtered(),s=$('#sort').value;
+ l.sort((a,b)=>s==='value'?val(b)-val(a):s==='number'?(parseFloat(a.number)||1e9)-(parseFloat(b.number)||1e9):s==='added'?b.added-a.added:s==='review'?(!!b.review-!!a.review)||a.name.localeCompare(b.name):s==='nophoto'?(!!a.photo-!!b.photo)||a.name.localeCompare(b.name):a.name.localeCompare(b.name));
+ return l;
 }
 function render(){
  if(F.collection&&!items.some(i=>i.collection===F.collection&&(!F.theme||i.theme===F.theme)))F.collection='';
  fillSel('#fTheme','All themes',uniq(items,'theme'),F.theme);
  fillSel('#fColl','All collections',uniq(items.filter(i=>!F.theme||i.theme===F.theme),'collection'),F.collection);
  fillSel('#fType','All types',uniq(items,'type'),F.type);
- const l=filtered(),s=$('#sort').value;
- l.sort((a,b)=>s==='value'?val(b)-val(a):s==='number'?(parseFloat(a.number)||1e9)-(parseFloat(b.number)||1e9):s==='added'?b.added-a.added:s==='review'?(!!b.review-!!a.review)||a.name.localeCompare(b.name):a.name.localeCompare(b.name));
- const tv=items.reduce((t,i)=>t+val(i),0),fv=l.reduce((t,i)=>t+val(i),0);
- $('#sub').textContent=items.length?items.length+' Pops tracked':'Your collection';
+ const l=view();
+ const tv=items.reduce((t,i)=>t+val(i),0),fv=l.reduce((t,i)=>t+val(i),0),ph=items.filter(i=>i.photo).length;
+ $('#sub').textContent=items.length?`${items.length} Pops · ${ph} with photos`:'Your collection';
  $('#stats').innerHTML=`<div><b>${items.length}</b>Pops</div><div><b>${money(tv)}</b>Total value</div><div><b>${money(items.length?tv/items.length:0)}</b>Average</div>`;
  $('#flt').textContent=l.length!==items.length?`Showing ${l.length} of ${items.length} · ${money(fv)}`:'';
- $('#list').innerHTML=l.map(i=>`<div class='item' data-id='${i.id}'><div class='dot' style='background:${color(i.theme)}'>${esc((i.name||'?').trim().charAt(0).toUpperCase())}</div><div class='m'><div class='t'>${esc(i.name)}</div><div class='s'>${i.number?'#'+esc(i.number)+' · ':''}${esc(i.collection)}</div><div class='chips'>${i.review?`<span class='tag rev'>CHECK</span>`:''}${isChase(i)?`<span class='tag chase'>${esc(i.type&&/chase/i.test(i.type)?i.type:'CHASE')}</span>`:(i.type&&i.type!=='COMMON'?`<span class='tag'>${esc(i.type)}</span>`:'')}${i.notes?`<span class='tag n'>${esc(i.notes)}</span>`:''}</div></div><div class='val'>${money(i.value)}</div></div>`).join('')||`<div class='empty'>${items.length?'No Pops match these filters.':`No Pops yet.<br><br><label class='btn'>Import your Excel file<input type='file' class='impX' accept='.xlsx,.xls,.csv' hidden></label><br><br>or tap ＋ to add one.`}</div>`;
+ $('#list').innerHTML=l.map(i=>`<div class='item' data-id='${i.id}'>${i.photo?`<img class='thumb' src='${i.photo}'>`:`<div class='dot' style='background:${color(i.theme)}'>${esc((i.name||'?').trim().charAt(0).toUpperCase())}</div>`}<div class='m'><div class='t'>${esc(i.name)}</div><div class='s'>${i.number?'#'+esc(i.number)+' · ':''}${esc(i.collection)}</div><div class='chips'>${i.review?`<span class='tag rev'>CHECK</span>`:''}${isChase(i)?`<span class='tag chase'>${esc(i.type&&/chase/i.test(i.type)?i.type:'CHASE')}</span>`:(i.type&&i.type!=='COMMON'?`<span class='tag'>${esc(i.type)}</span>`:'')}${i.notes?`<span class='tag n'>${esc(i.notes)}</span>`:''}</div></div><div class='val'>${money(i.value)}</div></div>`).join('')||`<div class='empty'>${items.length?'No Pops match these filters.':`No Pops yet.<br><br><label class='btn'>Import your Excel file<input type='file' class='impX' accept='.xlsx,.xls,.csv' hidden></label><br><br>or tap ＋ to add one.`}</div>`;
 }
 
 let fb=null;
@@ -85,9 +98,9 @@ const clean=o=>JSON.parse(JSON.stringify(o));
 async function cloudPush(list){
  if(!cloudOn()||!list.length)return;
  const f=await fbInit();
- for(let i=0;i<list.length;i+=40){
+ for(let i=0;i<list.length;i+=20){
   const b=f.F.writeBatch(f.db);
-  list.slice(i,i+40).forEach(it=>b.set(f.F.doc(f.db,'users',f.uid,'pops',it.id),clean(it)));
+  list.slice(i,i+20).forEach(it=>b.set(f.F.doc(f.db,'users',f.uid,'pops',it.id),clean(it)));
   await b.commit();
  }
 }
@@ -177,9 +190,10 @@ function exportCSV(){
 }
 
 let pushed=false;
-function openSheet(d){d.showModal();history.pushState({s:1},'');pushed=true}
+function openSheet(d){if(d.open)return;d.showModal();history.pushState({s:1},'');pushed=true}
 window.addEventListener('popstate',()=>{pushed=false;document.querySelectorAll('dialog[open]').forEach(x=>x.close())});
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{if(pushed){pushed=false;history.back()}}));
+$('#dlg').addEventListener('close',()=>{try{sessionStorage.removeItem('funko_draft')}catch{}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-back]');if(b)b.closest('dialog').close()});
 let tr=null,sx=0,sy=0,dx=0;
 document.addEventListener('touchstart',e=>{
@@ -197,14 +211,19 @@ document.addEventListener('touchend',()=>{
  else{d.style.transform='';setTimeout(()=>{d.style.transition=''},210)}
 });
 
-function openEditor(it){
- const isNew=!it;
- it=it||blank();
+function openEditor(src,forceNew){
+ const isNew=!!forceNew||!src;
+ const it=src?JSON.parse(JSON.stringify(src)):blank();
  const d=$('#dlg');
  const dl=(id,k)=>`<datalist id='${id}'>${uniq(items,k).map(v=>`<option value='${esc(v)}'>`).join('')}</datalist>`;
+ const photoHtml=()=>it.photo?`<img src='${it.photo}'>`:`<div class='ph'>No photo</div>`;
  d.innerHTML=`<div class='sheet'>
  <div class='sh'><button class='back' data-back>‹ Back</button><b>${isNew?'New Pop':'Pop details'}</b><button id='sv' class='save'>Save</button></div>
  <div class='pad'>
+ <div id='photo' class='photo'>${photoHtml()}</div>
+ <div class='row'><label class='btn sec'>📷 Add photo<input type='file' id='ph' accept='image/*' hidden></label><button class='btn sec' id='pasteImg'>📋 Paste image</button></div>
+ <div class='row'><button class='btn sec' id='findImg'>🔎 Find online</button><button class='btn sec' id='rmImg'>Remove photo</button></div>
+ <div id='pmsg' class='note'></div>
  <div class='card'>
  <label>Funko name<input id='f_name' value='${esc(it.name)}' autocomplete='off'></label>
  <div class='row'><label>Number<input id='f_number' inputmode='numeric' value='${esc(it.number)}'></label><label>Value ($)<input id='f_value' inputmode='decimal' value='${esc(it.value)}'></label></div>
@@ -221,27 +240,45 @@ function openEditor(it){
  <button class='btn sec full' id='calc'>Calculate average</button>
  <div id='res'></div>
  </div>
- ${isNew?'':`<button id='rm' class='btn sec full'>Delete this Pop</button>`}
+ ${isNew?'':`<button id='svn' class='btn full'>Save and next without photo</button><button id='rm' class='btn sec full'>Delete this Pop</button>`}
  </div></div>`;
  const read=()=>{
   ['name','number','collection','notes'].forEach(k=>it[k]=$('#f_'+k).value.trim());
   it.theme=$('#f_theme').value.trim().toUpperCase();it.type=$('#f_type').value.trim().toUpperCase();
   const v=$('#f_value').value.replace(/[$,\s]/g,'');it.value=v===''?'':(parseFloat(v)||0);
  };
- $('#ebay').onclick=()=>{read();window.open(ebayUrl(it),'_blank')};
+ const saveDraft=()=>{read();try{sessionStorage.setItem('funko_draft',JSON.stringify({it,isNew,paste:$('#paste').value}))}catch{}};
+ d.oninput=saveDraft;
+ const setPhoto=async fn=>{
+  const m=$('#pmsg');
+  try{m.textContent='Working…';it.photo=await fn();$('#photo').innerHTML=photoHtml();m.textContent='Photo added. Tap Save.';saveDraft()}
+  catch(e){m.textContent=e.message}
+ };
+ $('#ph').onchange=e=>{const f=e.target.files[0];if(f)setPhoto(()=>fitImage(URL.createObjectURL(f)));e.target.value=''};
+ $('#pasteImg').onclick=()=>setPhoto(clipImage);
+ $('#findImg').onclick=()=>{read();window.open('https://www.google.com/search?tbm=isch&q='+encodeURIComponent(['funko pop',it.name,it.number?'#'+it.number:'',it.collection].filter(Boolean).join(' ')),'_blank')};
+ $('#rmImg').onclick=()=>{delete it.photo;$('#photo').innerHTML=photoHtml();$('#pmsg').textContent='Photo removed. Tap Save.';saveDraft()};
+ $('#ebay').onclick=()=>{saveDraft();read();window.open(ebayUrl(it),'_blank')};
  $('#calc').onclick=()=>{
   const f=parseSold($('#paste').value),s=priceStats(f);
   if(!s){$('#res').textContent='No sold prices found. Copy the whole eBay results page and paste it here.';return}
   $('#res').innerHTML=`Found ${f.length} sales. Average of latest ${s.n}: <b>${money(s.avg)}</b> · median ${money(s.med)} · range ${money(s.min)} to ${money(s.max)}${s.n>=6?' (highest and lowest dropped)':''}<button class='btn full' id='use'>Use ${money(s.avg)} as value</button>`;
-  $('#use').onclick=()=>{$('#f_value').value=s.avg.toFixed(2);$('#res').textContent='Value filled in. Tap Save.'};
+  $('#use').onclick=()=>{$('#f_value').value=s.avg.toFixed(2);$('#res').textContent='Value filled in. Tap Save.';saveDraft()};
  };
- $('#sv').onclick=()=>{
+ const commit=()=>{
   read();
-  if(!it.name){alert('Name required');return}
-  if(isNew&&it.number&&items.some(x=>x.number===it.number&&x.name.toLowerCase()===it.name.toLowerCase())&&!confirm('You already have a Pop with this name and number. Add another copy?'))return;
+  if(!it.name){alert('Name required');return false}
+  if(isNew&&it.number&&items.some(x=>x.number===it.number&&x.name.toLowerCase()===it.name.toLowerCase())&&!confirm('You already have a Pop with this name and number. Add another copy?'))return false;
   it.review=false;
   if(isNew)items.push(it);else items=items.map(x=>x.id===it.id?it:x);
-  push1(it);render();d.close();
+  push1(it);render();return true;
+ };
+ $('#sv').onclick=()=>{if(commit())d.close()};
+ if($('#svn'))$('#svn').onclick=()=>{
+  if(!commit())return;
+  const o=view(),k=o.findIndex(x=>x.id===it.id);
+  const nx=o.slice(k+1).find(x=>!x.photo)||o.find(x=>!x.photo&&x.id!==it.id);
+  if(nx)openEditor(nx);else d.close();
  };
  if($('#rm'))$('#rm').onclick=()=>{if(confirm('Delete this Pop?')){items=items.filter(x=>x.id!==it.id);save();if(cloudOn())cloudRemove([it.id]).catch(()=>{});render();d.close()}};
  openSheet(d);
@@ -279,10 +316,16 @@ $('#expCsv').onclick=exportCSV;
 $('#export').onclick=()=>download('funko-backup.json',JSON.stringify(items),'application/json');
 $('#import').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=async e=>{try{items=migrate(JSON.parse(await e.target.files[0].text()));await save();render()}catch{alert('Invalid file')}};
+
+const refresh=()=>{render();const d=document.querySelector('dialog[open]');if(d){d.style.visibility='hidden';void d.offsetHeight;d.style.visibility=''}};
+window.addEventListener('pageshow',refresh);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 (async()=>{
  items=migrate((await kvGet('items'))||JSON.parse(localStorage.getItem('funko_items')||'[]'));
  render();
  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+ try{const dr=sessionStorage.getItem('funko_draft');if(dr){const o=JSON.parse(dr);openEditor(o.it,o.isNew);if(o.paste)$('#paste').value=o.paste}}catch{}
  if(cloudOn())syncNow();
 })();

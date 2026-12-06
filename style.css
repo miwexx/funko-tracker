@@ -17,7 +17,7 @@ select option{color:#000}
 .btn:active,.fab:active{transform:scale(.97)}
 .icon{background:var(--card);border:1px solid var(--line);border-radius:50%;width:40px;height:40px;font-size:18px}
 #stats{display:flex;gap:10px;padding:10px 18px}
-#stats div{flex:1;background:var(--card);border:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:16px;padding:12px 6px;text-align:center;font-size:12px;color:var(--mut)}
+#stats div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 6px;text-align:center;font-size:12px;color:var(--mut)}
 #stats b{display:block;font-size:19px;color:var(--tx);margin-bottom:2px}
 .bar{display:flex;gap:8px;padding:6px 18px 8px}
 .bar input{flex:1;min-width:0}
@@ -28,7 +28,8 @@ select option{color:#000}
 .note{font-size:12px;color:var(--mut)}
 .item{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);margin:8px 18px;padding:10px;border-radius:18px;transition:transform .1s}
 .item:active{transform:scale(.98)}
-.dot{width:44px;height:44px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff}
+.dot{width:52px;height:52px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#fff}
+.thumb{width:52px;height:52px;border-radius:14px;object-fit:cover;flex:none;background:#fff}
 .item .m{flex:1;min-width:0}
 .item .t{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .s{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -45,7 +46,7 @@ dialog::backdrop{background:#000}
 dialog[open]{animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
 .sheet{height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:60px;background:radial-gradient(circle at 20% -10%,#3a2f7a 0,transparent 45%),var(--bg)}
-.sh{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:rgba(18,18,42,.85);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.sh{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:#171736;border-bottom:1px solid var(--line)}
 .sh .back{background:none;border:0;color:var(--ac);font-size:17px;font-weight:600;padding:6px 4px}
 .sh .save{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;border:0;border-radius:10px;padding:8px 16px;font-weight:700}
 .sh .sp{width:60px}
@@ -53,8 +54,13 @@ dialog[open]{animation:slidein .25s ease-out}
 label{display:block;margin:8px 0;font-size:12px;color:var(--mut)}
 label input,label select,label textarea{margin-top:4px;color:var(--tx)}
 label.btn{margin:0;color:#1a1100}
+label.btn.sec{color:var(--tx)}
 .row{display:flex;gap:10px;margin:10px 0}
 .row>*{flex:1;min-width:0}
+.photo{display:flex;justify-content:center;margin:4px 0 12px}
+.photo img,.photo .ph{width:170px;height:170px;border-radius:22px;object-fit:contain;background:#fff;box-shadow:0 8px 24px #0008}
+.photo .ph{display:flex;align-items:center;justify-content:center;color:var(--mut);background:rgba(255,255,255,.08);box-shadow:none;border:1px dashed var(--line)}
+#pmsg{margin:4px 0 10px;color:var(--ok)}
 .price{text-align:center}
 .price .big{font-size:34px;font-weight:800;color:var(--ac)}
 .comp{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:8px 0;font-size:14px}
