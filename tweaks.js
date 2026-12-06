@@ -1,5 +1,5 @@
 (()=>{
-const TW_VER='2026-12-06.5';
+const TW_VER='2026-12-06.6';
 const AWAY_MS=5*60*1000;
 const g=id=>document.getElementById(id);
 let hiddenAt=0,lastY=0;
@@ -25,7 +25,7 @@ document.addEventListener('visibilitychange',()=>{
 try{cutCanvas=function(){return null}}catch(e){}
 
 const st=document.createElement('style');
-st.textContent='dialog{height:100vh;height:100dvh}.sheet{overscroll-behavior:contain;touch-action:pan-y}input,textarea,select{touch-action:manipulation}.bar .icon{flex:none}.filters select{min-width:0}';
+st.textContent='dialog{height:100vh;height:100dvh}.sheet{overscroll-behavior:contain;touch-action:pan-y}input,textarea,select{touch-action:manipulation}.bar .icon{flex:none}.filters select{min-width:0}dialog input:disabled,dialog select:disabled,dialog textarea:disabled{opacity:1;-webkit-text-fill-color:#f4f4fa;color:#f4f4fa}';
 document.head.appendChild(st);
 const isField=el=>el&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
 let y0=0;
@@ -39,9 +39,8 @@ const hideUpd=()=>{document.querySelectorAll('#settings .card').forEach(c=>{if(/
 hideUpd();
 new MutationObserver(hideUpd).observe(document.body,{childList:true,subtree:true});
 
-/* ---------- Wishlist, purchase details, barcode ---------- */
+/* ---------- Wishlist, purchase details ---------- */
 const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/[$,\s]/g,''));return isNaN(n)?'':n};
-const normU=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,'');
 let cur={id:null};
 
 function gainText(){
@@ -52,80 +51,69 @@ function gainText(){
  e.textContent=(d>=0?'Up ':'Down ')+money(Math.abs(d))+' compared with what you paid ('+money(p)+')';
 }
 
-function loadZX(){
- return window.ZXing?Promise.resolve():new Promise((ok,no)=>{
-  const s=document.createElement('script');
-  s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
-  s.onload=ok;s.onerror=()=>no(new Error('Could not load the barcode reader. Check your connection.'));
-  document.head.appendChild(s);
+/* ---------- Identify a Pop from a photo of its front (Gemini) ---------- */
+const GKEY='funko_gem',GMOD='funko_gem_model';
+const MODELS=['gemini-3.8-flash','gemini-4-hydrogen','gemini-3.5-flash-lite'];
+function pickPhoto(){
+ return new Promise(res=>{
+  const i=document.createElement('input');
+  i.type='file';i.accept='image/*';i.setAttribute('capture','environment');i.style.display='none';
+  i.onchange=()=>{const f=i.files[0];i.remove();res(f||null)};
+  i.addEventListener('cancel',()=>{i.remove();res(null)});
+  document.body.appendChild(i);i.click();
  });
 }
-
-function scanBarcode(){
- return new Promise(resolve=>{
-  const dlg=document.createElement('dialog');
-  dlg.id='xscan';
-  dlg.innerHTML="<div style='height:100%;display:flex;flex-direction:column;background:#000'><div style='padding:calc(env(safe-area-inset-top) + 12px) 14px;display:flex;justify-content:space-between;align-items:center'><b>Scan a barcode</b><button class='btn sec' type='button' id='xs_x'>Cancel</button></div><video id='xs_v' playsinline muted autoplay style='flex:1;width:100%;min-height:0;object-fit:cover'></video><div id='xs_m' class='note' style='padding:14px;text-align:center'>Point the camera at the barcode on the box.</div></div>";
-  document.body.appendChild(dlg);
-  dlg.showModal();
-  const v=dlg.querySelector('#xs_v'),msg=dlg.querySelector('#xs_m');
-  let stream=null,stopped=false,timer=null,reader=null;
-  const done=code=>{
-   if(stopped)return;stopped=true;
-   clearInterval(timer);
-   try{if(reader)reader.reset()}catch(e){}
-   if(stream)stream.getTracks().forEach(t=>t.stop());
-   try{dlg.close()}catch(e){}
-   dlg.remove();
-   resolve(code||null);
-  };
-  dlg.querySelector('#xs_x').onclick=()=>done(null);
-  dlg.addEventListener('cancel',()=>done(null));
-  (async()=>{
-   try{
-    if('BarcodeDetector' in window){
-     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-     v.srcObject=stream;await v.play();
-     const det=new BarcodeDetector({formats:['upc_a','upc_e','ean_13','ean_8']});
-     timer=setInterval(async()=>{try{const r=await det.detect(v);if(r.length)done(r[0].rawValue)}catch(e){}},300);
-    }else{
-     await loadZX();
-     const H=new Map();
-     H.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8]);
-     H.set(ZXing.DecodeHintType.TRY_HARDER,true);
-     reader=new ZXing.BrowserMultiFormatReader(H,300);
-     await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'}},audio:false},v,res=>{if(res)done(res.getText())});
-    }
-   }catch(e){msg.textContent='Could not start the camera: '+(e&&e.message?e.message:e)+'. Allow camera access in Settings, or type the number instead.'}
-  })();
- });
+async function shrink(file){
+ const url=URL.createObjectURL(file);
+ const img=await new Promise((ok,no)=>{const m=new Image();m.onload=()=>ok(m);m.onerror=()=>no(new Error('Could not read the photo.'));m.src=url});
+ const k=Math.min(1,900/Math.max(img.width,img.height));
+ const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+ c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ URL.revokeObjectURL(url);
+ return c.toDataURL('image/jpeg',.8).split(',')[1];
 }
-
-async function lookupUPC(code){
- try{
-  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),7000);
-  const r=await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc='+encodeURIComponent(code),{signal:ctl.signal});
-  clearTimeout(tm);
-  if(!r.ok)return null;
-  const j=await r.json(),it=j.items&&j.items[0];
-  return it&&it.title?String(it.title):null;
- }catch(e){return null}
+async function identify(file){
+ let key=localStorage.getItem(GKEY);
+ if(!key){
+  key=(prompt('Paste your free Gemini API key. It is saved on this device only.')||'').trim();
+  if(!key)throw new Error('No key entered.');
+  localStorage.setItem(GKEY,key);
+ }
+ const b64=await shrink(file);
+ const pref=localStorage.getItem(GMOD),list=pref?[pref,...MODELS.filter(m=>m!==pref)]:MODELS;
+ const body={contents:[{parts:[{text:'This is a photo of a Funko Pop vinyl figure or its box. Identify it. Reply with JSON only: {"name":"character name as printed on the box","number":"box number if visible, else empty","collection":"franchise or series, for example Demon Slayer","theme":"one of ANIME, DISNEY, SANRIO, HEROES, MOVIES, SPORTS, OTHER"}. Use empty strings for unknown fields.'},{inline_data:{mime_type:'image/jpeg',data:b64}}]}],generationConfig:{responseMimeType:'application/json',temperature:0.1}};
+ for(const m of list){
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
+  if(r.status===404)continue;
+  if(r.status===429)throw new Error('Gemini free limit reached. Try again in a minute.');
+  if(!r.ok){
+   const t=await r.text();
+   if(/API key/i.test(t)){localStorage.removeItem(GKEY);throw new Error('Gemini rejected the key. Tap the camera again to enter a new one.')}
+   throw new Error('Gemini error '+r.status+'.');
+  }
+  const j=await r.json();
+  const txt=((j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).map(p=>p.text||'').join('').replace(/```json|```/g,'').trim();
+  localStorage.setItem(GMOD,m);
+  try{const o=JSON.parse(txt);return {name:String(o.name||'').trim(),number:String(o.number||'').trim(),collection:String(o.collection||'').trim(),theme:String(o.theme||'').trim().toUpperCase()}}
+  catch(e){throw new Error('Could not understand the answer. Try another photo.')}
+ }
+ throw new Error('No Gemini model was available. Tell your helper to update the model name.');
 }
-const cleanTitle=t=>String(t).replace(/^funko\s+(pop!?\s*)?/i,'').replace(/\b(vinyl figure|action figure|bobble-?head)\b/ig,'').replace(/\s+/g,' ').replace(/[\s,:-]+$/,'').trim();
-
-async function fillScan(code){
- const m=g('x_msg');
- g('x_upc').value=code;
- const dup=items.find(i=>i.id!==cur.id&&i.upc&&normU(i.upc)===normU(code));
- if(dup){m.textContent='You already have this barcode: '+dup.name+(dup.number?' #'+dup.number:'')+'.';return}
- m.textContent='Looking it up…';
- const t=await lookupUPC(code);
- if(!g('x_msg'))return;
- if(!t){m.textContent='Barcode saved. No name found online, so type the name yourself.';return}
- const n=g('f_name');
- if(n&&!n.value.trim()){n.value=cleanTitle(t);n.dispatchEvent(new Event('input',{bubbles:true}));m.textContent='Found: '+t+'. Check the name before saving.'}
- else m.textContent='Barcode saved. Online match: '+t;
+const tok=s=>String(s||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>1);
+function findMatches(r){
+ const qt=tok(r.name),nn=String(r.number||'').replace(/\D/g,'');
+ return items.map(i=>{
+  const ts=tok(i.name),common=qt.filter(w=>ts.includes(w)).length;
+  let sc=common/Math.max(qt.length,1);
+  if(nn&&String(i.number||'').replace(/\D/g,'')===nn)sc+=0.6;
+  return {i,sc};
+ }).filter(x=>x.sc>=0.6).sort((a,b)=>b.sc-a.sc).map(x=>x.i);
 }
+function fillFields(r,onlyEmpty){
+ const set=(id,v)=>{const e=g(id);if(e&&v&&(!onlyEmpty||!e.value.trim())){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))}};
+ set('f_name',r.name);set('f_number',String(r.number||'').replace(/\D/g,''));set('f_collection',r.collection);set('f_theme',r.theme);
+}
+const say=t=>{const p=g('prog');if(p)p.textContent=t};
 
 function decorate(src,forceNew){
  const d=g('dlg'),first=d&&d.querySelector('.pad .card');
@@ -138,9 +126,9 @@ function decorate(src,forceNew){
   +"<label>Status<select id='x_status'><option value='own'>Owned</option><option value='want'>Wanted (wishlist)</option></select></label>"
   +"<div class='row'><label>Price paid ($)<input id='x_paid' inputmode='decimal'></label><label>Date bought<input id='x_bought' type='date'></label></div>"
   +"<div class='row'><label>Bought at<input id='x_store' autocomplete='off'></label><label>Condition<select id='x_cond'>"+co.map(c=>"<option value='"+c+"'>"+(c||'Not set')+"</option>").join('')+"</select></label></div>"
-  +"<label>Barcode (UPC)<input id='x_upc' inputmode='numeric' autocomplete='off'></label>"
-  +"<button class='btn sec full' id='x_scan' type='button'>📷 Scan barcode</button>"
+  +"<label>Barcode (optional)<input id='x_upc' inputmode='numeric' autocomplete='off'></label>"
   +"<div id='x_msg' class='note' style='margin-top:6px'></div><div id='x_gain' class='note' style='margin-top:4px'></div></div>");
+ first.insertAdjacentHTML('beforebegin',"<button class='btn sec full' id='x_idf' type='button' style='margin:0 0 12px'>📷 Identify from a photo of the front</button>");
  g('x_status').value=x.status==='want'?'want':'own';
  g('x_paid').value=x.paid==null?'':x.paid;
  g('x_bought').value=x.bought||'';
@@ -149,8 +137,36 @@ function decorate(src,forceNew){
  g('x_upc').value=x.upc||'';
  g('xcard').addEventListener('input',gainText);
  if(g('f_value'))g('f_value').addEventListener('input',gainText);
- g('x_scan').onclick=async()=>{const c=await scanBarcode();if(c)fillScan(c)};
+ g('x_idf').onclick=async()=>{
+  const m=g('x_msg');
+  try{
+   const f=await pickPhoto();if(!f)return;
+   m.textContent='Identifying…';
+   const r=await identify(f);
+   if(!g('x_msg'))return;
+   fillFields(r,true);
+   m.textContent='Identified: '+(r.name||'unknown')+(r.number?' #'+r.number:'')+'. Empty fields were filled in. Check them before saving.';
+  }catch(e){if(g('x_msg'))g('x_msg').textContent=e.message}
+ };
  gainText();
+}
+
+/* ---------- View first, edit on demand ---------- */
+function lock(){
+ const d=g('dlg'),sv=g('sv');
+ if(!d||!sv||g('x_edit'))return;
+ const fields=[...d.querySelectorAll('.pad input:not([type=file]),.pad select,.pad textarea')];
+ const hide=[g('pasteImg'),g('rmImg'),g('svn'),g('rm'),g('calc'),g('paste'),g('res'),g('x_idf'),g('ph')&&g('ph').parentElement].filter(Boolean);
+ fields.forEach(f=>{f.disabled=true});
+ hide.forEach(e=>{e.style.display='none'});
+ sv.style.display='none';
+ sv.insertAdjacentHTML('beforebegin',"<button class='save' id='x_edit' type='button'>Edit</button>");
+ g('x_edit').onclick=()=>{
+  fields.forEach(f=>{f.disabled=false});
+  hide.forEach(e=>{e.style.display=''});
+  sv.style.display='';
+  g('x_edit').remove();
+ };
 }
 
 try{
@@ -158,6 +174,10 @@ try{
  openEditor=function(src,forceNew){
   origOpen(src,forceNew);
   try{decorate(src,forceNew)}catch(e){}
+  try{
+   let draft=null;try{draft=sessionStorage.getItem('funko_draft')}catch(e){}
+   if(src&&!forceNew&&!draft)lock();
+  }catch(e){}
  };
 }catch(e){}
 
@@ -211,16 +231,29 @@ function fixStats(){
 if(g('list'))new MutationObserver(decorList).observe(g('list'),{childList:true});
 if(g('stats'))new MutationObserver(()=>setTimeout(()=>{fixStats();decorList()},0)).observe(g('stats'),{childList:true});
 
+/* Camera button: photograph the front of a Pop and search for it */
 const bar=document.querySelector('.bar');
 if(bar){
- bar.insertAdjacentHTML('beforeend',"<button id='xScanMain' class='icon' type='button' aria-label='Scan barcode'>📷</button>");
+ bar.insertAdjacentHTML('beforeend',"<button id='xScanMain' class='icon' type='button' aria-label='Search by photo'>📷</button>");
  g('xScanMain').onclick=async()=>{
-  const code=await scanBarcode();
-  if(!code)return;
-  const hit=items.find(i=>i.upc&&normU(i.upc)===normU(code));
-  if(hit){openEditor(hit);return}
-  openEditor(null,true);
-  setTimeout(()=>{if(g('x_upc'))fillScan(code)},50);
+  try{
+   const f=await pickPhoto();if(!f)return;
+   say('Identifying the Pop…');
+   const r=await identify(f);
+   if(!r.name){say('Could not tell what this is. Try a clearer photo of the front.');return}
+   const ms=findMatches(r);
+   if(ms.length){
+    const q=g('q');q.value=ms[0].name;q.dispatchEvent(new Event('input',{bubbles:true}));
+    say('Identified: '+r.name+(r.number?' #'+r.number:'')+'. You have '+ms.length+' possible match'+(ms.length>1?'es':'')+', searching for it now.');
+    window.scrollTo(0,0);
+   }else{
+    say('Identified: '+r.name+(r.number?' #'+r.number:'')+'. Not in your collection.');
+    if(confirm('This looks like "'+r.name+'"'+(r.number?' #'+r.number:'')+(r.collection?' ('+r.collection+')':'')+'. It is not in your collection. Add it?')){
+     openEditor(null,true);
+     setTimeout(()=>fillFields(r,false),60);
+    }
+   }
+  }catch(e){say(e.message)}
  };
 }
 
