@@ -6,8 +6,34 @@ const cfg=()=>JSON.parse(localStorage.getItem('funko_cfg')||'{}');
 const money=n=>n==null?'—':'$'+n.toFixed(2);
 const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const value=i=>{const c=(i.comps||[]).slice(-5).map(x=>x.price);return median(c)};
 const blank=()=>({id:crypto.randomUUID(),name:'',number:'',franchise:'',rarity:'Common',variant:'',upc:'',paid:'',notes:'',comps:[],added:Date.now()});
+
+function stats(comps,n=10){
+ const a=[...(comps||[])].sort((x,y)=>y.date-x.date).slice(0,n).map(c=>c.price);
+ if(!a.length)return null;
+ let b=[...a].sort((x,y)=>x-y);
+ if(b.length>=6)b=b.slice(1,-1);
+ return {avg:b.reduce((s,v)=>s+v,0)/b.length,med:median(a),n:a.length,min:Math.min(...a),max:Math.max(...a)};
+}
+const value=i=>{const s=stats(i.comps);return s?s.avg:null};
+
+function parseSold(text){
+ const lines=text.split(/\n+/).map(s=>s.trim()).filter(Boolean),out=[];
+ let cur=null;
+ for(const ln of lines){
+  const m=ln.match(/^(?:Sold|Ended)\s+(?:on\s+)?([A-Z][a-z]{2,8}\.? \d{1,2}, \d{4})/i);
+  if(m){if(cur&&cur.price)out.push(cur);cur={date:Date.parse(m[1])||Date.now(),price:null};continue}
+  if(cur&&cur.price==null){
+   const p=ln.match(/^\$\s?([\d,]+\.\d{2})\s*$/);
+   if(p)cur.price=parseFloat(p[1].replace(/,/g,''));
+  }
+ }
+ if(cur&&cur.price)out.push(cur);
+ if(!out.length){
+  for(const ln of lines){const p=ln.match(/^\$\s?([\d,]+\.\d{2})\s*$/);if(p)out.push({date:Date.now(),price:parseFloat(p[1].replace(/,/g,''))})}
+ }
+ return out;
+}
 
 function ebayUrl(i,byUpc){
  const base='https://www.ebay.com/sch/i.html?_nkw=';
@@ -27,12 +53,13 @@ function render(){
  let l=items.filter(i=>(i.name+i.franchise+i.number+i.rarity+(i.upc||'')).toLowerCase().includes(q));
  l.sort((a,b)=>s==='value'?(value(b)||0)-(value(a)||0):s==='added'?b.added-a.added:s==='review'?(!!b.review-!!a.review)||a.name.localeCompare(b.name):a.name.localeCompare(b.name));
  const tv=items.reduce((t,i)=>t+(value(i)||0),0),tp=items.reduce((t,i)=>t+(+i.paid||0),0);
- $('#stats').innerHTML=`<div><b>${items.length}</b>Pops</div><div><b>${money(tv)}</b>Value</div><div><b style="color:${tv>=tp?'#7bd88f':'#ff6b6b'}">${money(tv-tp)}</b>Gain</div>`;
- $('#list').innerHTML=l.map(i=>`<div class="item" data-id="${i.id}">${i.photo?`<img src="${i.photo}">`:'<div class="ph"></div>'}<div class="m"><div class="t">${esc(i.name)} ${i.number?'#'+esc(i.number):''}</div><div class="s">${esc(i.franchise)}</div><div>${i.review?'<span class="tag" style="background:#ff6b6b">REVIEW</span>':''}${/chase/i.test(i.rarity)?'<span class="tag">CHASE</span>':''}<span class="s">${esc(i.rarity)} ${esc(i.variant)}</span></div></div><div class="val">${money(value(i))}<div class="s">${i.paid?'paid '+money(+i.paid):''}</div></div></div>`).join('')||'<p class="note" style="padding:16px">No Pops yet. Tap ＋ to add one, or Bulk to import many photos.</p>';
+ $('#sub').textContent=items.length?items.length+' Pops tracked':'Your collection';
+ $('#stats').innerHTML=`<div><b>${items.length}</b>Pops</div><div><b>${money(tv)}</b>Est. value</div><div><b style="color:${tv>=tp?'var(--ok)':'var(--bad)'}">${tp?money(tv-tp):'—'}</b>Gain</div>`;
+ $('#list').innerHTML=l.map(i=>`<div class="item" data-id="${i.id}">${i.photo?`<img src="${i.photo}">`:'<div class="ph"></div>'}<div class="m"><div class="t">${esc(i.name)}</div><div class="s">${i.number?'#'+esc(i.number)+' · ':''}${esc(i.franchise)}</div><div class="chips">${i.review?'<span class="tag rev">REVIEW</span>':''}${/chase/i.test(i.rarity)?'<span class="tag chase">CHASE</span>':(i.rarity&&i.rarity!=='Common'?`<span class="tag">${esc(i.rarity)}</span>`:'')}${i.variant?`<span class="tag">${esc(i.variant)}</span>`:''}</div></div><div class="val">${money(value(i))}<div class="s">${i.paid?'paid '+money(+i.paid):''}</div></div></div>`).join('')||'<div class="empty">No Pops yet.<br>Tap ＋ to add one, or Bulk to import many photos.</div>';
 }
 
 function shrink(file,max=900){return new Promise((r,x)=>{const img=new Image();img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.85))};img.onerror=()=>x(new Error('Could not read image'));img.src=URL.createObjectURL(file)})}
-function thumb(d){return new Promise(r=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=160;const k=Math.max(160/img.width,160/img.height);c.getContext('2d').drawImage(img,(160-img.width*k)/2,(160-img.height*k)/2,img.width*k,img.height*k);r(c.toDataURL('image/jpeg',.7))};img.src=d})}
+function thumb(d){return new Promise(r=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=240;const k=Math.max(240/img.width,240/img.height);c.getContext('2d').drawImage(img,(240-img.width*k)/2,(240-img.height*k)/2,img.width*k,img.height*k);r(c.toDataURL('image/jpeg',.72))};img.src=d})}
 
 async function identify(dataUrl){
  const {key,model}=cfg();
@@ -65,33 +92,76 @@ async function upcLookup(upc){
  return t.title;
 }
 
+let pushed=false;
+function openSheet(d){d.showModal();history.pushState({s:1},'');pushed=true}
+window.addEventListener('popstate',()=>{pushed=false;document.querySelectorAll('dialog[open]').forEach(x=>x.close())});
+document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{if(pushed){pushed=false;history.back()}}));
+document.addEventListener('click',e=>{const b=e.target.closest('[data-back]');if(b)b.closest('dialog').close()});
+
+let tr=null,sx=0,sy=0,dx=0;
+document.addEventListener('touchstart',e=>{
+ const d=document.querySelector('dialog[open]');if(!d){tr=null;return}
+ const t=e.touches[0];if(t.clientX>40){tr=null;return}
+ tr=d;sx=t.clientX;sy=t.clientY;dx=0;d.style.transition='none';
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+ if(!tr)return;const t=e.touches[0];dx=t.clientX-sx;const dy=t.clientY-sy;
+ if(dx>0&&Math.abs(dx)>Math.abs(dy))tr.style.transform=`translateX(${dx}px)`;
+},{passive:true});
+document.addEventListener('touchend',()=>{
+ if(!tr)return;const d=tr;tr=null;d.style.transition='transform .2s ease-out';
+ if(dx>90){d.style.transform='translateX(100%)';setTimeout(()=>{d.close();d.style.transform='';d.style.transition=''},190)}
+ else{d.style.transform='';setTimeout(()=>{d.style.transition=''},210)}
+});
+
 function openEditor(it){
  const isNew=!it;
  it=it||blank();
  const d=$('#dlg');
+ let res='';
  const draw=()=>{
-  d.innerHTML=`<h2>${isNew?'Add Pop':'Edit Pop'}</h2>
-  <div class="row"><label>📷 Scan photo<input type="file" id="ph" accept="image/*" capture="environment"></label><label>📦 Scan barcode<input type="file" id="bc" accept="image/*" capture="environment"></label></div>
-  <div id="msg" class="note"></div>
+  const st=stats(it.comps);
+  const sorted=(it.comps||[]).map((c,idx)=>({c,idx})).sort((a,b)=>b.c.date-a.c.date);
+  d.innerHTML=`<div class="sheet">
+  <div class="sh"><button class="back" data-back>‹ Back</button><b>${isNew?'New Pop':'Pop details'}</b><button id="sv" class="save">Save</button></div>
+  <div class="pad">
+  ${it.photo?`<img class="hero" src="${it.photo}">`:''}
+  <div class="row"><label class="btn">📷 Scan photo<input type="file" id="ph" accept="image/*" capture="environment" hidden></label><label class="btn sec">📦 Barcode<input type="file" id="bc" accept="image/*" capture="environment" hidden></label></div>
+  <div id="msg"></div>
+  <div class="card">
   <label>Name<input id="f_name" value="${esc(it.name)}"></label>
   <div class="row"><label>Number<input id="f_number" inputmode="numeric" value="${esc(it.number)}"></label><label>Paid ($)<input id="f_paid" inputmode="decimal" value="${esc(it.paid)}"></label></div>
   <label>Movie / anime / show<input id="f_franchise" value="${esc(it.franchise)}"></label>
-  <div class="row"><label>Rarity<select id="f_rarity">${RARITIES.map(r=>`<option ${r===it.rarity?'selected':''}>${r}</option>`).join('')}</select></label><label>Variant details<input id="f_variant" value="${esc(it.variant)}" placeholder="glow, flocked, Hot Topic..."></label></div>
+  <div class="row"><label>Rarity<select id="f_rarity">${RARITIES.map(r=>`<option ${r===it.rarity?'selected':''}>${r}</option>`).join('')}</select></label><label>Variant details<input id="f_variant" value="${esc(it.variant)}" placeholder="glow, flocked..."></label></div>
   <label>UPC / barcode<input id="f_upc" inputmode="numeric" value="${esc(it.upc)}"></label>
   <label>Notes<textarea id="f_notes" rows="2">${esc(it.notes)}</textarea></label>
-  <h3>Sold prices</h3>
-  <div class="row"><button class="sec" id="ebay">🔎 eBay sold</button>${it.upc?'<button class="sec" id="ebayu">🔎 eBay by UPC</button>':''}</div>
-  <div class="note">Opens eBay sold results (chase-aware). Enter the prices you see, separated by spaces or commas; value = median of the latest 5.</div>
-  <div class="row"><input id="cp" placeholder="e.g. 24.99, 27, 31.5" inputmode="decimal"><button id="addc" class="sec" style="flex:0 0 80px">Add</button></div>
-  <div>${(it.comps||[]).slice().reverse().map((c,k)=>`<div class="comp"><span>${new Date(c.date).toLocaleDateString()}</span><span>${money(c.price)} <a href="#" data-del="${it.comps.length-1-k}">✕</a></span></div>`).join('')}</div>
-  <div class="note">Est. value: <b>${money(value(it))}</b></div>
-  <div class="row"><button id="sv">Save</button>${isNew?'':'<button id="rm" class="sec">Delete</button>'}<button id="cl" class="sec">Close</button></div>`;
+  </div>
+  <h3>Price estimate</h3>
+  <div class="card price"><div class="big">${st?money(st.avg):'—'}</div><div class="note">${st?`Average of latest ${st.n} sold · median ${money(st.med)} · range ${money(st.min)}–${money(st.max)}${st.n>=6?' · highest and lowest dropped':''}`:'No sold prices yet'}</div></div>
+  <div class="card">
+  <button class="btn full" id="ebay" style="margin-top:0">🔎 Open eBay sold listings</button>
+  ${it.upc?'<button class="btn sec full" id="ebayu">🔎 Search sold by UPC</button>':''}
+  <div class="note" style="margin:10px 0">On the eBay page: press and hold the text, choose Select All, then Copy. Come back here and paste below.</div>
+  <textarea id="paste" rows="3" placeholder="Paste eBay sold results here"></textarea>
+  <button class="btn full" id="calc">Calculate average</button>
+  <div id="res">${esc(res)}</div>
+  <div class="row"><input id="cp" placeholder="Or add prices by hand: 24.99, 27" inputmode="decimal"><button id="addc" class="btn sec" style="flex:0 0 80px">Add</button></div>
+  </div>
+  ${sorted.length?`<div class="card"><b>Sold prices (${sorted.length})</b>${sorted.map(({c,idx})=>`<div class="comp"><span>${new Date(c.date).toLocaleDateString()}</span><span>${money(c.price)}<a href="#" data-del="${idx}">✕</a></span></div>`).join('')}</div>`:''}
+  ${isNew?'':'<button id="rm" class="btn sec full">Delete this Pop</button>'}
+  </div></div>`;
   const read=()=>{['name','number','franchise','rarity','variant','upc','paid','notes'].forEach(k=>it[k]=$('#f_'+k).value.trim())};
   $('#ebay').onclick=()=>{read();window.open(ebayUrl(it),'_blank')};
   if($('#ebayu'))$('#ebayu').onclick=()=>{read();window.open(ebayUrl(it,true),'_blank')};
+  $('#calc').onclick=()=>{
+   read();const found=parseSold($('#paste').value);
+   if(!found.length){res='No sold prices found. Make sure you copied the eBay results page text.';draw();return}
+   const seen=new Set(it.comps.map(c=>c.date+'|'+c.price));let add=0;
+   found.forEach(f=>{const k=f.date+'|'+f.price;if(!seen.has(k)){seen.add(k);it.comps.push(f);add++}});
+   const s=stats(it.comps);res=`Found ${found.length} sales, added ${add}. Average of latest ${s.n}: ${money(s.avg)}`;draw();
+  };
   $('#addc').onclick=()=>{read();$('#cp').value.split(/[\s,;]+/).map(parseFloat).filter(n=>n>0).forEach(p=>it.comps.push({date:Date.now(),price:p}));draw()};
   d.querySelectorAll('[data-del]').forEach(a=>a.onclick=e=>{e.preventDefault();read();it.comps.splice(+a.dataset.del,1);draw()});
-  $('#cl').onclick=()=>d.close();
   $('#sv').onclick=()=>{read();if(!it.name){alert('Name required');return}it.review=false;if(isNew)items.push(it);else items=items.map(x=>x.id===it.id?it:x);save();render();d.close()};
   if($('#rm'))$('#rm').onclick=()=>{if(confirm('Delete this Pop?')){items=items.filter(x=>x.id!==it.id);save();render();d.close()}};
   $('#ph').onchange=async e=>{
@@ -109,7 +179,7 @@ function openEditor(it){
    }catch(err){draw();$('#msg').textContent=err.message}
   };
  };
- draw();d.showModal();
+ draw();openSheet(d);
 }
 
 $('#bulk').onchange=async e=>{
@@ -129,8 +199,8 @@ $('#bulk').onchange=async e=>{
 $('#add').onclick=()=>openEditor();
 $('#list').onclick=e=>{const c=e.target.closest('.item');if(c)openEditor(items.find(i=>i.id===c.dataset.id))};
 $('#q').oninput=render;$('#sort').onchange=render;
-$('#gear').onclick=()=>{const c=cfg();$('#key').value=c.key||'';$('#model').value=c.model||'gpt-4o-mini';$('#settings').showModal()};
-$('#saveSet').onclick=()=>localStorage.setItem('funko_cfg',JSON.stringify({key:$('#key').value.trim(),model:$('#model').value.trim()}));
+$('#gear').onclick=()=>{const c=cfg();$('#key').value=c.key||'';$('#model').value=c.model||'gpt-4o-mini';openSheet($('#settings'))};
+$('#saveSet').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify({key:$('#key').value.trim(),model:$('#model').value.trim()}));$('#settings').close()};
 $('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));a.download='funko-backup.json';a.click()};
 $('#import').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=async e=>{try{items=JSON.parse(await e.target.files[0].text());save();render()}catch{alert('Invalid file')}};

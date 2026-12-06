@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1b1b2f">
+<meta name="theme-color" content="#12122a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Funko">
@@ -11,20 +11,21 @@
 <link rel="stylesheet" href="style.css">
 <title>Funko Tracker</title>
 </head><body>
-<header><h1>Funko Tracker</h1><button id="gear" aria-label="Settings">⚙︎</button></header>
+<header class="top"><div><h1>Funko Tracker</h1><div class="sub" id="sub">Your collection</div></div><button id="gear" class="icon" aria-label="Settings">⚙︎</button></header>
 <section id="stats"></section>
-<div class="bar"><input id="q" placeholder="Search collection"><select id="sort"><option value="name">Name</option><option value="value">Value</option><option value="added">Newest</option><option value="review">Needs review</option></select><label style="background:#3b3b70;border-radius:10px;padding:10px;font-weight:600;white-space:nowrap;margin:0;color:#f1f1f6">Bulk<input id="bulk" type="file" accept="image/*" multiple hidden></label></div>
-<div id="prog" class="note" style="padding:0 16px"></div>
+<div class="bar"><input id="q" placeholder="Search collection"><select id="sort"><option value="name">Name</option><option value="value">Value</option><option value="added">Newest</option><option value="review">Needs review</option></select><label class="btn sm">Bulk<input id="bulk" type="file" accept="image/*" multiple hidden></label></div>
+<div id="prog" class="note pad2"></div>
 <main id="list"></main>
-<button id="add" class="fab">＋</button>
+<button id="add" class="fab" aria-label="Add">＋</button>
 <dialog id="dlg"></dialog>
-<dialog id="settings">
-<form method="dialog"><h2>Settings</h2>
-<label>OpenAI API key (for photo scan; stored only on this phone)<input id="key" type="password" placeholder="sk-..."></label>
+<dialog id="settings"><div class="sheet">
+<div class="sh"><button class="back" data-back>‹ Back</button><b>Settings</b><span class="sp"></span></div>
+<div class="pad">
+<div class="card"><label>OpenAI API key (photo scan). Stored only on this phone.<input id="key" type="password" placeholder="sk-..."></label>
 <label>Vision model<input id="model" value="gpt-4o-mini"></label>
-<div class="row"><button type="button" id="export">Export JSON</button><button type="button" id="import">Import JSON</button></div>
-<input type="file" id="importFile" accept="application/json" hidden>
-<div class="row"><button value="ok" id="saveSet">Save</button><button value="x">Close</button></div></form>
-</dialog>
+<button class="btn full" id="saveSet" type="button">Save settings</button></div>
+<div class="card"><b>Backup</b><div class="row"><button type="button" class="btn sec" id="export">Export JSON</button><button type="button" class="btn sec" id="import">Import JSON</button></div>
+<input type="file" id="importFile" accept="application/json" hidden></div>
+</div></div></dialog>
 <script src="app.js"></script>
 </body></html>
