@@ -1,5 +1,5 @@
 (()=>{
-const TW_VER='2026-12-06.7';
+const TW_VER='2026-12-06.8';
 const AWAY_MS=5*60*1000;
 const g=id=>document.getElementById(id);
 let hiddenAt=0,lastY=0;
@@ -32,6 +32,15 @@ input,textarea,select{touch-action:manipulation}
 .bar .icon{flex:none}
 .filters select{min-width:0}
 
+/* Prevent iOS date input overflow and fix alignment */
+.card{overflow:hidden}
+input[type="date"]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;box-sizing:border-box}
+
+/* Title Case / Capitalized formatting */
+label{text-transform:capitalize}
+.sh b{text-transform:capitalize}
+h1,h2,h3,.card b{text-transform:capitalize}
+
 /* Showcase view styles */
 .sc-wrap{animation:scFade .18s ease-out}
 @keyframes scFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -42,9 +51,11 @@ input,textarea,select{touch-action:manipulation}
 .sc-ph-circle{width:150px;height:150px;border-radius:36px;display:flex;align-items:center;justify-content:center;font-size:52px;font-weight:800;color:#fff;box-shadow:0 12px 30px #0008}
 .sc-title{font-size:24px;font-weight:800;line-height:1.2;margin:0 0 6px;color:#fff}
 .sc-sub{font-size:14px;color:var(--mut);margin:0 0 12px}
-.sc-price-pill{display:inline-flex;align-items:baseline;gap:6px;background:rgba(255,183,3,.14);border:1px solid rgba(255,183,3,.35);padding:6px 18px;border-radius:999px;margin-top:2px}
-.sc-price-val{font-size:22px;font-weight:800;color:var(--ac)}
-.sc-price-lbl{font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
+
+/* Vertically centered Est. Value pill */
+.sc-price-pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(255,183,3,.14);border:1px solid rgba(255,183,3,.35);padding:6px 20px;border-radius:999px;margin-top:2px;line-height:1}
+.sc-price-lbl{font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;display:inline-block;transform:translateY(1px)}
+.sc-price-val{font-size:22px;font-weight:800;color:var(--ac);display:inline-block;line-height:1}
 
 .sc-section-title{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:18px 4px 8px}
 .sc-table{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:4px 16px;margin-bottom:14px}
@@ -64,6 +75,19 @@ const hideUpd=()=>{document.querySelectorAll('#settings .card').forEach(c=>{if(/
 hideUpd();
 new MutationObserver(hideUpd).observe(document.body,{childList:true,subtree:true});
 
+/* Capitalize static headers and labels across the app */
+function fixCaps(){
+ const map={'funko name':'Funko Name','notes':'Notes','theme':'Theme','type':'Type','collection':'Collection','number':'Number','value ($)':'Value ($)'};
+ document.querySelectorAll('label').forEach(l=>{
+  const t=l.childNodes[0];
+  if(t&&t.nodeType===3){
+   const s=t.textContent.trim().toLowerCase();
+   if(map[s])t.textContent=map[s];
+  }
+ });
+}
+new MutationObserver(fixCaps).observe(document.body,{childList:true,subtree:true});
+
 /* ---------- Data Helpers ---------- */
 const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/[$,\s]/g,''));return isNaN(n)?'':n};
 let cur={id:null};
@@ -76,11 +100,11 @@ function decorateEdit(src,forceNew){
  const x=forceNew?{}:real;
  cur={id:(src&&!forceNew)?src.id:null};
  const co=['','Mint in box','Good box','Damaged box','Out of box'];
- first.insertAdjacentHTML('afterend',`<div class='card' id='xcard'><b>Collection details</b>
-  <label>Status<select id='x_status'><option value='own'>Owned</option><option value='want'>Wanted (wishlist)</option></select></label>
-  <div class='row'><label>Price paid ($)<input id='x_paid' inputmode='decimal'></label><label>Date bought<input id='x_bought' type='date'></label></div>
-  <div class='row'><label>Bought at<input id='x_store' autocomplete='off'></label><label>Condition<select id='x_cond'>${co.map(c=>`<option value='${c}'>${c||'Not set'}</option>`).join('')}</select></label></div>
-  <label>Barcode (optional)<input id='x_upc' inputmode='numeric' autocomplete='off'></label>
+ first.insertAdjacentHTML('afterend',`<div class='card' id='xcard'><b>Collection Details</b>
+  <label>Status<select id='x_status'><option value='own'>Owned</option><option value='want'>Wanted (Wishlist)</option></select></label>
+  <div class='row'><label>Price Paid ($)<input id='x_paid' inputmode='decimal'></label><label>Date Bought<input id='x_bought' type='date'></label></div>
+  <div class='row'><label>Bought At<input id='x_store' autocomplete='off'></label><label>Condition<select id='x_cond'>${co.map(c=>`<option value='${c}'>${c||'Not Set'}</option>`).join('')}</select></label></div>
+  <label>Barcode (Optional)<input id='x_upc' inputmode='numeric' autocomplete='off'></label>
   <div id='x_gain' class='note' style='margin-top:6px'></div></div>`);
  g('x_status').value=x.status==='want'?'want':'own';
  g('x_paid').value=x.paid==null?'':x.paid;
@@ -124,7 +148,7 @@ function buildShowcase(it){
  return `<div class='sc-wrap'>
   <div class='sc-hero'>
    ${ph}
-   <h2 class='sc-title'>${esc(real.name||'(no name)')}</h2>
+   <h2 class='sc-title'>${esc(real.name||'(No Name)')}</h2>
    <div class='sc-sub'>${real.number?'#'+esc(real.number)+' · ':''}${esc(real.collection||'Funko Pop')}</div>
    <div class='sc-price-pill'>
     <span class='sc-price-lbl'>EST. VALUE</span>
@@ -154,8 +178,8 @@ function buildShowcase(it){
   </div>
 
   <div class='sc-actions'>
-   <button type='button' class='sc-btn-edit' id='scEditBtn'>Edit details</button>
-   <button type='button' class='btn sec full' id='scEbayBtn'>🔎 Check eBay sold listings</button>
+   <button type='button' class='sc-btn-edit' id='scEditBtn'>Edit Details</button>
+   <button type='button' class='btn sec full' id='scEbayBtn'>🔎 Check eBay Sold Listings</button>
   </div>
  </div>`;
 }
@@ -175,7 +199,7 @@ function installShowcase(it){
   edTop=g('x_top_edit');
  }
  const titleEl=sh.querySelector('b');
- if(titleEl)titleEl.textContent='Pop details';
+ if(titleEl)titleEl.textContent='Pop Details';
 
  // Wrap original editor content inside a hidden container
  let formWrap=d.querySelector('#x_form_wrap');
@@ -241,14 +265,14 @@ function applyExtras(p){
 document.addEventListener('click',e=>{
  const b=e.target.closest&&e.target.closest('#sv,#svn');
  if(!b||!g('x_status'))return;
- const p={id:cur.id,len:items.length,f:{status:g('x_status').value,paid:num(g('x_paid').value),bought:g('x_bought').value,store:g('x_store').value.trim(),cond:g('x_cond').value,upc:g('x_upc').value.replace(/\s/g,'')}};
+ const p={id:cur.id,len:items.length,f:{status:g('x_status').value,paid:num(g('x_paid').value),bought:g('x_bought').value,store:g('x_store').value.trim(),cond:g('x_cond').value,upc:g('x_upc').value.replace(/\\s/g,'')}};
  setTimeout(()=>applyExtras(p),80);
 },true);
 
 /* ---------- Wishlist Filters & Badges ---------- */
 const flt=document.querySelector('.filters');
 if(flt&&!g('x_fstat')){
- flt.insertAdjacentHTML('beforeend',"<select id='x_fstat'><option value=''>All status</option><option value='own'>Owned</option><option value='want'>Wishlist</option></select>");
+ flt.insertAdjacentHTML('beforeend',"<select id='x_fstat'><option value=''>All Status</option><option value='own'>Owned</option><option value='want'>Wishlist</option></select>");
  g('x_fstat').onchange=()=>decorList();
 }
 function decorList(){
@@ -269,8 +293,8 @@ function fixStats(){
  if(!wants)return;
  fixing=true;
  const tv=owned.reduce((t,i)=>t+val(i),0),ph=owned.filter(i=>i.photo).length;
- g('stats').innerHTML="<div><b>"+owned.length+"</b>Pops</div><div><b>"+money(tv)+"</b>Total value</div><div><b>"+money(owned.length?tv/owned.length:0)+"</b>Average</div>";
- g('sub').textContent=owned.length+' Pops · '+wants+' wanted · '+ph+' with photos';
+ g('stats').innerHTML="<div><b>"+owned.length+"</b>Pops</div><div><b>"+money(tv)+"</b>Total Value</div><div><b>"+money(owned.length?tv/owned.length:0)+"</b>Average</div>";
+ g('sub').textContent=owned.length+' Pops · '+wants+' Wanted · '+ph+' With Photos';
  setTimeout(()=>{fixing=false},0);
 }
 if(g('list'))new MutationObserver(decorList).observe(g('list'),{childList:true});
