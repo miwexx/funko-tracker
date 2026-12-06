@@ -42,6 +42,9 @@ document.head.appendChild(st);
 const gear=$$('gear');
 if(gear)gear.innerHTML="<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg>";
 
+const oldStats=$$('stats');
+if(oldStats){const ns=oldStats.cloneNode(false);oldStats.replaceWith(ns)}
+
 const bar=document.querySelector('.bar');
 if(!bar)return;
 const home=document.createElement('section');
@@ -86,8 +89,10 @@ function filterCheck(){
  });
 }
 function refresh(){
+ $$('hmWAdd').style.display=view==='want'?'flex':'none';
  const c=counts();
  if(view==='check'&&c.chk===0)view='own';
+ $$('hmWAdd').style.display=view==='want'?'flex':'none';
  const s=$$('x_fstat');
  const want=view==='want'?'want':(view==='own'?'own':'');
  if(s&&s.value!==want){s.value=want;s.dispatchEvent(new Event('change'))}
@@ -100,7 +105,6 @@ function refresh(){
  const e=$$('hmEmpty');
  e.style.display=empty?'block':'none';
  e.textContent=empty?'Nothing on your wishlist yet.':'';
- $$('hmWAdd').style.display=view==='want'?'flex':'none';
  $$('hmRecSec').style.display=(view==='own'&&c.total>0)?'':'none';
  ['.bar','.filters','#flt'].forEach(sel=>{const el=document.querySelector(sel);if(el)el.style.display=hideTop?'none':''});
  const lst=$$('list');
@@ -136,6 +140,11 @@ function update(){
  $$('hmNOwn').textContent=c.own;
  $$('hmNWish').textContent=c.want;
  $$('hmNChk').textContent=c.chk;
+ if(c.total){
+  const ph=owned.filter(i=>i.photo).length;
+  const sb=$$('sub');
+  if(sb)sb.textContent=c.own+' Pops · '+c.want+' Wanted · '+ph+' With Photos';
+ }
  const rec=[...items].sort((a,b)=>(b.added||0)-(a.added||0)).slice(0,10);
  $$('hmRec').innerHTML=rec.map(i=>`<button class='hm-rc' type='button' data-id='${i.id}'><div class='im'>${i.photo?`<img class='${isPng(i.photo)?'':'jpg'}' src='${i.photo}'>`:esc((i.name||'?').trim().charAt(0).toUpperCase())}</div><div class='nm'>${esc(i.name)}</div></button>`).join('');
  refresh();
