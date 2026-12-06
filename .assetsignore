@@ -1,0 +1,8 @@
+wrangler.jsonc
+.assetsignore
+src
+README.md
+deploy-check.txt
+.git
+.github
+node_modules
