@@ -1,5 +1,5 @@
 (()=>{
-const TW_VER='2026-12-06.3';
+const TW_VER='2026-12-06.4';
 const AWAY_MS=5*60*1000;
 let hiddenAt=0,lastY=0;
 const anyOpen=()=>document.querySelector('dialog[open]');
@@ -33,6 +33,11 @@ document.addEventListener('touchmove',e=>{
  const a=document.activeElement;
  if(isField(a)&&Math.abs(e.touches[0].clientY-y0)>12)a.blur();
 },{passive:true});
+
+// Hide the manual update button and version card (automatic updates keep running)
+const hideUpd=()=>{document.querySelectorAll('#settings .card').forEach(c=>{if(/check for update|app version|version\s*\d{4}-/i.test(c.textContent))c.style.display='none'})};
+hideUpd();
+new MutationObserver(hideUpd).observe(document.body,{childList:true,subtree:true});
 
 try{checkUpdate=async function(){
  try{
