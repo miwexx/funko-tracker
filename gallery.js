@@ -22,6 +22,7 @@ document.head.appendChild(st);
 let gcur={id:null,list:[]};
 const slides=it=>{const a=[];if(it.photo)a.push(it.photo);(Array.isArray(it.photos)?it.photos:[]).forEach(p=>a.push(p));return a};
 const kb=list=>Math.round(list.reduce((t,p)=>t+String(p).length,0)/1024);
+const readFile=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(new Error('could not read file'));r.readAsDataURL(f)});
 
 function buildCarousel(list){
  return `<div class='gl-wrap'><div class='gl-track'>${list.map(p=>`<div class='gl-slide'><img class='${isPng(p)?'':'jpg'}' src='${p}'></div>`).join('')}</div><div class='gl-dots'>${list.map((_,i)=>`<i class='${i?'':'on'}'></i>`).join('')}</div></div>`;
@@ -39,33 +40,39 @@ function renderThumbs(){
  const box=g('gThumbs');if(!box)return;
  box.innerHTML=gcur.list.map((p,i)=>`<div class='gl-t'><img src='${p}'><button type='button' data-i='${i}' aria-label='Remove'>\u2715</button></div>`).join('');
  const n=g('gNote');
- if(n)n.textContent=gcur.list.length?(gcur.list.length+' of '+MAXX+' extra images \u00b7 about '+kb(gcur.list)+' KB'):'Add box shots, back of box, stickers or close-ups. Up to '+MAXX+' extra images.';
- const add=g('gAddWrap');
+ if(n)n.textContent=gcur.list.length?(gcur.list.length+' of '+MAXX+' extra images \u00b7 about '+kb(gcur.list)+' KB \u00b7 tap Save to keep them'):'Add box shots, back of box, stickers or close-ups. Up to '+MAXX+' extra images.';
+ const add=g('gAddBtn');
  if(add)add.style.display=gcur.list.length>=MAXX?'none':'';
 }
 function addCard(){
  const d=g('dlg');if(!d||g('gcard'))return;
  const anchor=g('xcard')||d.querySelector('.pad .card');
  if(!anchor)return;
- anchor.insertAdjacentHTML('afterend',"<div class='card' id='gcard'><b>More Images</b><div id='gThumbs' class='gl-th'></div><label class='btn sec full' id='gAddWrap'>\uff0b Add Images<input type='file' id='gFile' accept='image/*' multiple hidden></label><div id='gNote' class='note' style='margin-top:8px'></div><div id='gMsg' class='note' style='margin-top:4px'></div></div>");
+ anchor.insertAdjacentHTML('afterend',"<div class='card' id='gcard'><b>More Images</b><div id='gThumbs' class='gl-th'></div><button type='button' class='btn sec full' id='gAddBtn'>\uff0b Add Images</button><input type='file' id='gFile' accept='image/*' multiple hidden><div id='gNote' class='note' style='margin-top:8px'></div><div id='gMsg' class='note' style='margin-top:4px'></div></div>");
  renderThumbs();
+ g('gAddBtn').addEventListener('click',()=>g('gFile').click());
  g('gThumbs').addEventListener('click',e=>{
   const b=e.target.closest('button[data-i]');if(!b)return;
   gcur.list.splice(+b.dataset.i,1);renderThumbs();
  });
  g('gFile').addEventListener('change',async e=>{
-  const files=[...e.target.files];e.target.value='';
+  const files=Array.from(e.target.files||[]);
   const msg=g('gMsg');
-  for(const f of files){
-   if(gcur.list.length>=MAXX){if(msg)msg.textContent='Limit reached ('+MAXX+' extra images).';break}
+  if(!files.length)return;
+  if(msg)msg.textContent='Reading '+files.length+' image'+(files.length>1?'s':'')+'\u2026';
+  const raw=[];
+  for(const f of files){try{raw.push(await readFile(f))}catch(er){}}
+  e.target.value='';
+  let added=0,fail=0,last='';
+  for(const src of raw){
+   if(gcur.list.length>=MAXX)break;
    try{
-    if(msg)msg.textContent='Adding image\u2026';
-    const url=await fitImage(URL.createObjectURL(f),480);
-    gcur.list.push(url);
+    gcur.list.push(await fitImage(src,480));
+    added++;
     renderThumbs();
-    if(msg)msg.textContent='';
-   }catch(err){if(msg)msg.textContent='Could not add that image: '+err.message}
+   }catch(er){fail++;last=er.message}
   }
+  if(msg)msg.textContent='Added '+added+' of '+files.length+(fail?' ('+fail+' failed: '+last+')':'')+(gcur.list.length>=MAXX&&added<files.length-fail?' \u00b7 limit of '+MAXX+' reached':'');
  });
 }
 
@@ -78,19 +85,17 @@ try{
    gcur={id:real?real.id:null,list:real&&Array.isArray(real.photos)?real.photos.slice():[]};
    addCard();
    const v=g('x_sc_view');
-   if(v&&real){
+   if(v&&real&&Array.isArray(real.photos)&&real.photos.length){
     const list=slides(real);
-    if(list.length>1){
-     const box=v.querySelector('.sc-img-box');
-     if(box){box.outerHTML=buildCarousel(list);wire(v)}
-    }
+    const box=v.querySelector('.sc-img-box');
+    if(box&&list.length){box.outerHTML=buildCarousel(list);wire(v)}
    }
   }catch(e){}
  };
 }catch(e){}
 
 function applyG(s){
- const it=s.id?items.find(i=>i.id===s.id):(items.length>s.len?items[items.length-1]:null);
+ const it=s.id?items.find(i=>i.id===s.id):items.find(i=>!s.ids.has(i.id));
  if(!it)return;
  const cur=Array.isArray(it.photos)?it.photos:[];
  if(JSON.stringify(cur)===JSON.stringify(s.list))return;
@@ -103,7 +108,7 @@ function applyG(s){
 document.addEventListener('click',e=>{
  const b=e.target.closest&&e.target.closest('#sv,#svn');
  if(!b||!g('gcard'))return;
- const snap={id:gcur.id,len:items.length,list:gcur.list.slice()};
+ const snap={id:gcur.id,ids:new Set(items.map(i=>i.id)),list:gcur.list.slice()};
  setTimeout(()=>applyG(snap),220);
 },true);
 })();
