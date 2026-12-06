@@ -26,7 +26,8 @@ body{background:var(--bg)!important}
 .hm-act button.on{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;border-color:transparent}
 .hm-act button.on small{color:#1a1100}
 .hm-plus{display:block;width:20px;height:20px;border-radius:2px;background:linear-gradient(currentColor,currentColor) center/100% 3px no-repeat,linear-gradient(currentColor,currentColor) center/3px 100% no-repeat}
-.hm-empty{display:none;text-align:center;color:var(--mut);padding:36px 20px;font-size:15px;font-weight:600}
+.hm-empty{display:none;text-align:center;color:var(--mut);padding:36px 20px 8px;font-size:15px;font-weight:600}
+.hm-wadd{display:none;width:100%;margin-top:12px;padding:13px;border:0;border-radius:14px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;font-weight:800;font-size:15px;align-items:center;justify-content:center;gap:8px}
 .hm-rec{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .hm-rec::-webkit-scrollbar{display:none}
 .hm-rc{flex:none;width:92px;text-align:center;background:none;border:0;color:#fff;padding:0}
@@ -55,6 +56,7 @@ home.innerHTML=`<div class='hm-hero'><div class='hm-lbl'>Total Value</div><div c
 <button id='hmChk' type='button' style='display:none'><i>⚠️</i>Needs Check<small id='hmNChk'>0</small></button>
 </div>
 <div class='hm-empty' id='hmEmpty'></div>
+<button id='hmWAdd' class='hm-wadd' type='button'><b class='hm-plus' style='width:16px;height:16px'></b>Add to Wishlist</button>
 <div id='hmRecSec'><div class='hm-sec'>Recently Added</div>
 <div class='hm-rec' id='hmRec'></div></div>`;
 bar.parentNode.insertBefore(home,bar);
@@ -98,6 +100,7 @@ function refresh(){
  const e=$$('hmEmpty');
  e.style.display=empty?'block':'none';
  e.textContent=empty?'Nothing on your wishlist yet.':'';
+ $$('hmWAdd').style.display=view==='want'?'flex':'none';
  $$('hmRecSec').style.display=(view==='own'&&c.total>0)?'':'none';
  ['.bar','.filters','#flt'].forEach(sel=>{const el=document.querySelector(sel);if(el)el.style.display=hideTop?'none':''});
  const lst=$$('list');
@@ -138,6 +141,10 @@ function update(){
  refresh();
 }
 $$('hmAdd').onclick=()=>$$('add').click();
+$$('hmWAdd').onclick=()=>{
+ $$('add').click();
+ setTimeout(()=>{const s=$$('x_status');if(s){s.value='want';s.dispatchEvent(new Event('input',{bubbles:true}))}},60);
+};
 $$('hmOwn').onclick=()=>go('own');
 $$('hmWish').onclick=()=>go('want');
 $$('hmChk').onclick=()=>go('check');
