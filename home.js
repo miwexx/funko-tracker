@@ -101,7 +101,7 @@ function refresh(){
  $$('hmChk').classList.toggle('on',view==='check');
  $$('hmChk').style.display=c.chk?'':'none';
  const empty=view==='want'&&c.want===0;
- const hideTop=empty||view==='check';
+ const hideTop=view!=='own';
  const e=$$('hmEmpty');
  e.style.display=empty?'block':'none';
  e.textContent=empty?'Nothing on your wishlist yet.':'';
@@ -112,7 +112,7 @@ function refresh(){
  filterCheck();
 }
 function go(v){
- if(v==='check'&&view!=='check'){
+ if(v!=='own'&&view==='own'){
   F.theme='';F.collection='';F.type='';
   const q=$$('q');if(q)q.value='';
   view=v;
