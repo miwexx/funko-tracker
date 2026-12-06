@@ -13,7 +13,8 @@
 </head><body>
 <header><h1>Funko Tracker</h1><button id="gear" aria-label="Settings">⚙︎</button></header>
 <section id="stats"></section>
-<div class="bar"><input id="q" placeholder="Search collection"><select id="sort"><option value="name">Name</option><option value="value">Value</option><option value="added">Newest</option></select></div>
+<div class="bar"><input id="q" placeholder="Search collection"><select id="sort"><option value="name">Name</option><option value="value">Value</option><option value="added">Newest</option><option value="review">Needs review</option></select><label style="background:#3b3b70;border-radius:10px;padding:10px;font-weight:600;white-space:nowrap;margin:0;color:#f1f1f6">Bulk<input id="bulk" type="file" accept="image/*" multiple hidden></label></div>
+<div id="prog" class="note" style="padding:0 16px"></div>
 <main id="list"></main>
 <button id="add" class="fab">＋</button>
 <dialog id="dlg"></dialog>
