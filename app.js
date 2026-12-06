@@ -1,12 +1,17 @@
 const $=s=>document.querySelector(s);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const RARITIES=['Common','Chase','Exclusive','Convention','Flocked','Glow','Metallic','Diamond','Chrome','Glitter','Funko Shop','Vaulted','Grail'];
-let items=JSON.parse(localStorage.getItem('funko_items')||'[]');
-const save=()=>localStorage.setItem('funko_items',JSON.stringify(items));
+const PROMPT='You identify Funko Pop vinyl figures from a photo of the figure and/or its box. Read the box text. Return ONLY JSON: {"name":"character name","number":"box number digits only","franchise":"movie/anime/show/series","line":"e.g. Animation, Movies, Marvel","rarity":"one of: '+RARITIES.join(', ')+'","variant":"details such as glow-in-the-dark sticker, Hot Topic exclusive, flocked, metallic, chase, or empty","confidence":"low|medium|high"}. Chase variants often have a different color/pose than the standard and a Chase sticker. Use empty string if unknown; never guess the number.';
+const idb=new Promise((ok,no)=>{const r=indexedDB.open('funko',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const kvGet=async k=>{const db=await idb;return new Promise(ok=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>ok(q.result)})};
+const kvSet=async(k,v)=>{const db=await idb;return new Promise(ok=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok})};
+let items=[];
+const save=()=>kvSet('items',items);
 const cfg=()=>JSON.parse(localStorage.getItem('funko_cfg')||'{}');
 const money=n=>n==null?'—':'$'+n.toFixed(2);
 const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const blank=()=>({id:crypto.randomUUID(),name:'',number:'',franchise:'',rarity:'Common',variant:'',upc:'',paid:'',notes:'',comps:[],added:Date.now()});
+const blank=()=>({id:crypto.randomUUID(),name:'',number:'',franchise:'',rarity:'Common',variant:'',upc:'',paid:'',notes:'',comps:[],added:Date.now(),updated:Date.now()});
 
 function stats(comps,n=10){
  const a=[...(comps||[])].sort((x,y)=>y.date-x.date).slice(0,n).map(c=>c.price);
@@ -62,10 +67,23 @@ function shrink(file,max=900){return new Promise((r,x)=>{const img=new Image();i
 function thumb(d){return new Promise(r=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=240;const k=Math.max(240/img.width,240/img.height);c.getContext('2d').drawImage(img,(240-img.width*k)/2,(240-img.height*k)/2,img.width*k,img.height*k);r(c.toDataURL('image/jpeg',.72))};img.src=d})}
 
 async function identify(dataUrl){
- const {key,model}=cfg();
- if(!key)throw new Error('Add your OpenAI API key in Settings (gear).');
- const prompt='You identify Funko Pop vinyl figures from a photo of the figure and/or its box. Read the box text. Return ONLY JSON: {"name":"character name","number":"box number digits only","franchise":"movie/anime/show/series","line":"e.g. Animation, Movies, Marvel","rarity":"one of: '+RARITIES.join(', ')+'","variant":"details such as glow-in-the-dark sticker, Hot Topic exclusive, flocked, metallic, chase, or empty","confidence":"low|medium|high"}. Chase variants often have a different color/pose than the standard and a Chase sticker. Use empty string if unknown; never guess the number.';
- const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model:model||'gpt-4o-mini',response_format:{type:'json_object'},messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:dataUrl}}]}]})});
+ const c=cfg(),prov=c.provider||'gemini';
+ if(prov==='gemini'){
+  if(!c.gkey)throw new Error('Add your free Gemini API key in Settings (gear).');
+  const body={contents:[{parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:dataUrl.split(',')[1]}}]}],generationConfig:{responseMimeType:'application/json',temperature:0}};
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/${c.gmodel||'gemini-flash-latest'}:generateContent?key=${encodeURIComponent(c.gkey)}`;
+  for(let t=0;t<3;t++){
+   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   if(r.status===429&&t<2){await sleep(8000);continue}
+   if(!r.ok)throw new Error('Gemini error '+r.status+': '+(await r.text()).slice(0,200));
+   const j=await r.json();
+   const txt=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+   return JSON.parse(txt.replace(/^\s*```(?:json)?|```\s*$/g,'').trim());
+  }
+  throw new Error('Gemini is rate limiting. Wait a minute and retry.');
+ }
+ if(!c.key)throw new Error('Add your OpenAI API key in Settings (gear).');
+ const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.key},body:JSON.stringify({model:c.model||'gpt-4o-mini',response_format:{type:'json_object'},messages:[{role:'user',content:[{type:'text',text:PROMPT},{type:'image_url',image_url:{url:dataUrl}}]}]})});
  if(!r.ok)throw new Error('AI error '+r.status+': '+(await r.text()).slice(0,200));
  return JSON.parse((await r.json()).choices[0].message.content);
 }
@@ -73,6 +91,47 @@ function apply(it,r){
  it.name=r.name||it.name;it.number=r.number||it.number;it.franchise=r.franchise||it.franchise;
  if(RARITIES.includes(r.rarity))it.rarity=r.rarity;it.variant=r.variant||it.variant;
 }
+const aiReady=()=>{const c=cfg();return (c.provider||'gemini')==='gemini'?!!c.gkey:!!c.key};
+
+let fb=null;
+const parseFb=t=>{const o={};String(t||'').replace(/["']?(\w+)["']?\s*:\s*["']([^"']+)["']/g,(m,k,v)=>{o[k]=v});return o};
+const cloudOn=()=>{const c=cfg();return !!(c.fbconf&&c.email&&c.pass)};
+async function fbInit(){
+ if(fb)return fb;
+ const c=cfg(),B='https://www.gstatic.com/firebasejs/10.14.1/';
+ const A=await import(B+'firebase-app.js'),Au=await import(B+'firebase-auth.js'),F=await import(B+'firebase-firestore.js');
+ const app=A.initializeApp(parseFb(c.fbconf));
+ const auth=Au.getAuth(app);
+ const cred=await Au.signInWithEmailAndPassword(auth,c.email,c.pass);
+ fb={F,db:F.getFirestore(app),uid:cred.user.uid};
+ return fb;
+}
+const clean=o=>JSON.parse(JSON.stringify(o));
+async function cloudPush(list){
+ if(!cloudOn()||!list.length)return;
+ const f=await fbInit();
+ for(let i=0;i<list.length;i+=40){
+  const b=f.F.writeBatch(f.db);
+  list.slice(i,i+40).forEach(it=>b.set(f.F.doc(f.db,'users',f.uid,'pops',it.id),clean(it)));
+  await b.commit();
+ }
+}
+async function cloudDelete(id){if(!cloudOn())return;const f=await fbInit();await f.F.deleteDoc(f.F.doc(f.db,'users',f.uid,'pops',id))}
+async function cloudPull(){const f=await fbInit();const s=await f.F.getDocs(f.F.collection(f.db,'users',f.uid,'pops'));return s.docs.map(d=>d.data())}
+async function syncNow(){
+ const msg=t=>{const e=$('#syncMsg');if(e)e.textContent=t;$('#prog').textContent=t};
+ if(!cloudOn()){msg('Cloud sync is not set up.');return}
+ try{
+  msg('Syncing…');
+  const remote=await cloudPull(),map=new Map(items.map(i=>[i.id,i]));
+  remote.forEach(r=>{const l=map.get(r.id);if(!l||(r.updated||0)>(l.updated||0))map.set(r.id,r)});
+  items=[...map.values()];
+  const rm=new Map(remote.map(r=>[r.id,r])),up=items.filter(i=>{const r=rm.get(i.id);return !r||(i.updated||0)>(r.updated||0)});
+  await save();render();await cloudPush(up);
+  msg(`Synced ${items.length} Pops (${up.length} uploaded)`);
+ }catch(e){msg('Sync failed: '+e.message)}
+}
+const push1=it=>{it.updated=Date.now();save();cloudPush([it]).catch(e=>{$('#prog').textContent='Cloud save failed: '+e.message})};
 
 function loadZX(){return window.ZXing?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=()=>no(new Error('Could not load barcode library (offline?)'));document.head.appendChild(s)})}
 async function decodeBarcode(file){
@@ -162,8 +221,8 @@ function openEditor(it){
   };
   $('#addc').onclick=()=>{read();$('#cp').value.split(/[\s,;]+/).map(parseFloat).filter(n=>n>0).forEach(p=>it.comps.push({date:Date.now(),price:p}));draw()};
   d.querySelectorAll('[data-del]').forEach(a=>a.onclick=e=>{e.preventDefault();read();it.comps.splice(+a.dataset.del,1);draw()});
-  $('#sv').onclick=()=>{read();if(!it.name){alert('Name required');return}it.review=false;if(isNew)items.push(it);else items=items.map(x=>x.id===it.id?it:x);save();render();d.close()};
-  if($('#rm'))$('#rm').onclick=()=>{if(confirm('Delete this Pop?')){items=items.filter(x=>x.id!==it.id);save();render();d.close()}};
+  $('#sv').onclick=()=>{read();if(!it.name){alert('Name required');return}it.review=false;if(isNew)items.push(it);else items=items.map(x=>x.id===it.id?it:x);push1(it);render();d.close()};
+  if($('#rm'))$('#rm').onclick=()=>{if(confirm('Delete this Pop?')){items=items.filter(x=>x.id!==it.id);save();cloudDelete(it.id).catch(()=>{});render();d.close()}};
   $('#ph').onchange=async e=>{
    const f=e.target.files[0];if(!f)return;read();$('#msg').textContent='Identifying…';
    try{const big=await shrink(f);it.photo=await thumb(big);apply(it,await identify(big));
@@ -184,13 +243,15 @@ function openEditor(it){
 
 $('#bulk').onchange=async e=>{
  const files=[...e.target.files];if(!files.length)return;
- if(!cfg().key){alert('Add your OpenAI API key in Settings first.');e.target.value='';return}
+ if(!aiReady()){alert('Add your AI API key in Settings first.');e.target.value='';return}
+ const gem=(cfg().provider||'gemini')==='gemini';
  let bad=0;
  for(let n=0;n<files.length;n++){
   $('#prog').textContent=`Scanning ${n+1} of ${files.length}… keep this screen open`;
   const it=Object.assign(blank(),{name:'Unidentified',review:true});
   try{const big=await shrink(files[n]);it.photo=await thumb(big);apply(it,await identify(big))}catch(err){bad++;it.notes='Scan failed: '+err.message}
-  items.push(it);save();render();
+  items.push(it);push1(it);render();
+  if(gem&&n<files.length-1)await sleep(4000);
  }
  $('#prog').textContent=`Done: ${files.length-bad} identified, ${bad} failed. Tap items marked REVIEW to confirm or fix.`;
  $('#sort').value='review';render();e.target.value='';
@@ -199,10 +260,17 @@ $('#bulk').onchange=async e=>{
 $('#add').onclick=()=>openEditor();
 $('#list').onclick=e=>{const c=e.target.closest('.item');if(c)openEditor(items.find(i=>i.id===c.dataset.id))};
 $('#q').oninput=render;$('#sort').onchange=render;
-$('#gear').onclick=()=>{const c=cfg();$('#key').value=c.key||'';$('#model').value=c.model||'gpt-4o-mini';openSheet($('#settings'))};
-$('#saveSet').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify({key:$('#key').value.trim(),model:$('#model').value.trim()}));$('#settings').close()};
+const readCfg=()=>({provider:$('#provider').value,gkey:$('#gkey').value.trim(),gmodel:$('#gmodel').value.trim(),key:$('#key').value.trim(),model:$('#model').value.trim(),fbconf:$('#fbconf').value.trim(),email:$('#email').value.trim(),pass:$('#pass').value});
+$('#gear').onclick=()=>{const c=cfg();$('#provider').value=c.provider||'gemini';$('#gkey').value=c.gkey||'';$('#gmodel').value=c.gmodel||'';$('#key').value=c.key||'';$('#model').value=c.model||'';$('#fbconf').value=c.fbconf||'';$('#email').value=c.email||'';$('#pass').value=c.pass||'';$('#syncMsg').textContent='';openSheet($('#settings'))};
+$('#saveSet').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify(readCfg()));fb=null;$('#settings').close()};
+$('#syncNow').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify(readCfg()));fb=null;syncNow()};
 $('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));a.download='funko-backup.json';a.click()};
 $('#import').onclick=()=>$('#importFile').click();
-$('#importFile').onchange=async e=>{try{items=JSON.parse(await e.target.files[0].text());save();render()}catch{alert('Invalid file')}};
+$('#importFile').onchange=async e=>{try{items=JSON.parse(await e.target.files[0].text());await save();render()}catch{alert('Invalid file')}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-render();
+(async()=>{
+ items=(await kvGet('items'))||JSON.parse(localStorage.getItem('funko_items')||'[]');
+ render();
+ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+ if(cloudOn())syncNow();
+})();

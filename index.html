@@ -21,10 +21,19 @@
 <dialog id="settings"><div class="sheet">
 <div class="sh"><button class="back" data-back>‹ Back</button><b>Settings</b><span class="sp"></span></div>
 <div class="pad">
-<div class="card"><label>OpenAI API key (photo scan). Stored only on this phone.<input id="key" type="password" placeholder="sk-..."></label>
-<label>Vision model<input id="model" value="gpt-4o-mini"></label>
-<button class="btn full" id="saveSet" type="button">Save settings</button></div>
-<div class="card"><b>Backup</b><div class="row"><button type="button" class="btn sec" id="export">Export JSON</button><button type="button" class="btn sec" id="import">Import JSON</button></div>
+<div class="card"><b>AI photo scan</b>
+<label>Provider<select id="provider"><option value="gemini">Google Gemini (free tier)</option><option value="openai">OpenAI (paid)</option></select></label>
+<label>Gemini API key<input id="gkey" type="password" placeholder="AIza..."></label>
+<label>Gemini model<input id="gmodel" placeholder="gemini-flash-latest"></label>
+<label>OpenAI API key (optional)<input id="key" type="password" placeholder="sk-..."></label>
+<label>OpenAI model<input id="model" placeholder="gpt-4o-mini"></label></div>
+<div class="card"><b>Cloud sync (Firebase, free)</b>
+<label>Firebase config<textarea id="fbconf" rows="4" placeholder="Paste the firebaseConfig block from the Firebase console"></textarea></label>
+<label>Email<input id="email" type="email" autocapitalize="off" autocomplete="off"></label>
+<label>Password<input id="pass" type="password" autocomplete="off"></label>
+<button class="btn sec full" id="syncNow" type="button">Save and sync now</button><div id="syncMsg" class="note" style="margin-top:8px"></div></div>
+<button class="btn full" id="saveSet" type="button">Save settings</button>
+<div class="card" style="margin-top:14px"><b>Backup</b><div class="row"><button type="button" class="btn sec" id="export">Export JSON</button><button type="button" class="btn sec" id="import">Import JSON</button></div>
 <input type="file" id="importFile" accept="application/json" hidden></div>
 </div></div></dialog>
 <script src="app.js"></script>
