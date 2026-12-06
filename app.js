@@ -4,7 +4,6 @@ const kvGet=async k=>{const db=await idb;return new Promise(ok=>{const q=db.tran
 const kvSet=async(k,v)=>{const db=await idb;return new Promise(ok=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok})};
 let items=[],F={theme:'',collection:'',type:''};
 const save=()=>kvSet('items',items);
-const cfg=()=>JSON.parse(localStorage.getItem('funko_cfg')||'{}');
 const money=n=>n===''||n==null||isNaN(n)?'—':'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const COLORS={ANIME:'#8b5cf6',DISNEY:'#38bdf8',SANRIO:'#f472b6',HEROES:'#ef4444',MOVIES:'#f59e0b',SPORTS:'#22c55e',OTHER:'#94a3b8'};
@@ -18,6 +17,7 @@ const migrate=l=>l.map(i=>('theme' in i)?i:Object.assign(blank(),i,{collection:i
 $('#sort').insertAdjacentHTML('beforeend',`<option value='nophoto'>No photo first</option>`);
 
 const ICON_SVG=`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#3b82f6'/><stop offset='1' stop-color='#7c3aed'/></linearGradient><linearGradient id='hd' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffffff'/><stop offset='1' stop-color='#dfe3ee'/></linearGradient></defs><rect width='512' height='512' fill='url(#bg)'/><ellipse cx='256' cy='452' rx='128' ry='20' fill='#000' opacity='.28'/><rect x='170' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='278' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='194' y='318' width='124' height='96' rx='30' fill='#ff8a00'/><rect x='122' y='70' width='268' height='266' rx='96' fill='url(#hd)'/><circle cx='204' cy='200' r='34' fill='#14102e'/><circle cx='308' cy='200' r='34' fill='#14102e'/><circle cx='216' cy='186' r='11' fill='#fff'/><circle cx='320' cy='186' r='11' fill='#fff'/></svg>`;
+$('#lgLogo').src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(ICON_SVG);
 (()=>{
  const img=new Image();
  img.onload=()=>{
@@ -130,17 +130,22 @@ function render(){
  $('#list').innerHTML=l.map(i=>`<div class='item' data-id='${i.id}'>${i.photo?`<img class='thumb${isPng(i.photo)?'':' jpg'}' src='${i.photo}'>`:`<div class='dot' style='background:${color(i.theme)}'>${esc((i.name||'?').trim().charAt(0).toUpperCase())}</div>`}<div class='m'><div class='t'>${esc(i.name)}</div><div class='s'>${i.number?'#'+esc(i.number)+' · ':''}${esc(i.collection)}</div><div class='chips'>${i.review?`<span class='tag rev'>CHECK</span>`:''}${isChase(i)?`<span class='tag chase'>${esc(i.type&&/chase/i.test(i.type)?i.type:'CHASE')}</span>`:(i.type&&i.type!=='COMMON'?`<span class='tag'>${esc(i.type)}</span>`:'')}${i.notes?`<span class='tag n'>${esc(i.notes)}</span>`:''}</div></div><div class='val'>${money(i.value)}</div></div>`).join('')||`<div class='empty'>${items.length?'No Pops match these filters.':`No Pops yet.<br><br><label class='btn'>Import your Excel file<input type='file' class='impX' accept='.xlsx,.xls,.csv' hidden></label><br><br>or tap ＋ to add one.`}</div>`;
 }
 
-let fb=null,syncing=false;
-const parseFb=t=>{const o={};String(t||'').replace(/['"]?(\w+)['"]?\s*:\s*['"]([^'"]+)['"]/g,(m,k,v)=>{o[k]=v});return o};
-const cloudOn=()=>{const c=cfg();return !!(c.fbconf&&c.email&&c.pass)};
-async function fbInit(){
- if(fb)return fb;
- const c=cfg(),B='https://www.gstatic.com/firebasejs/10.14.1/';
+let syncing=false,mods=null;
+const FB_CONFIG={apiKey:'AIzaSyDR_WNJmS5SyF21b_ZpCauo32nPg-ooSMA',authDomain:'funko-collection.firebaseapp.com',projectId:'funko-collection',storageBucket:'funko-collection.firebasestorage.app',messagingSenderId:'320236616944',appId:'1:320236616944:web:94494693464ffb12509635'};
+const cloudOn=()=>!!localStorage.getItem('funko_acct');
+async function fbMods(){
+ if(mods)return mods;
+ const B='https://www.gstatic.com/firebasejs/10.14.1/';
  const A=await import(B+'firebase-app.js'),Au=await import(B+'firebase-auth.js'),F2=await import(B+'firebase-firestore.js');
- const app=A.initializeApp(parseFb(c.fbconf));
- const cred=await Au.signInWithEmailAndPassword(Au.getAuth(app),c.email,c.pass);
- fb={F:F2,db:F2.getFirestore(app),uid:cred.user.uid};
- return fb;
+ const app=A.initializeApp(FB_CONFIG),auth=Au.getAuth(app);
+ await new Promise(ok=>{const un=Au.onAuthStateChanged(auth,()=>{un();ok()})});
+ mods={Au,F:F2,auth,db:F2.getFirestore(app)};
+ return mods;
+}
+async function fbInit(){
+ const m=await fbMods();
+ if(!m.auth.currentUser)throw new Error('Please sign in (Settings, Account and sync).');
+ return {F:m.F,db:m.db,uid:m.auth.currentUser.uid};
 }
 const clean=o=>JSON.parse(JSON.stringify(o));
 async function cloudPush(list){
@@ -172,7 +177,7 @@ const lastPull=()=>+localStorage.getItem('funko_pull')||0;
 async function syncNow(full){
  if(syncing)return;
  const msg=t=>{const e=$('#syncMsg');if(e)e.textContent=t;$('#prog').textContent=t};
- if(!cloudOn()){msg('Cloud sync is not set up.');return}
+ if(!cloudOn()){msg('Not signed in.');return}
  syncing=true;
  try{
   const since=full?0:Math.max(0,lastPull()-60000);
@@ -201,6 +206,85 @@ async function syncNow(full){
 }
 const autoSync=()=>{if(cloudOn()&&Date.now()-(+localStorage.getItem('funko_last')||0)>20000)syncNow(false)};
 const push1=it=>{it.updated=Date.now();save();cloudPush([it]).catch(e=>{$('#prog').textContent='Cloud save failed: '+e.message})};
+
+const authErr=e=>({'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'No account with that email.','auth/email-already-in-use':'That email already has an account. Tap Sign in instead.','auth/weak-password':'Password must be at least 6 characters.','auth/invalid-email':'That email does not look right.','auth/network-request-failed':'No connection. Try again when you are online.','auth/too-many-requests':'Too many tries. Wait a few minutes.','auth/operation-not-allowed':'Email and password sign-in is not turned on in Firebase.'}[e.code]||e.message);
+const lgSay=(t,ok)=>{const m=$('#lgMsg');m.textContent=t;m.classList.toggle('ok',!!ok)};
+let lgMode='in';
+function setMode(m){
+ lgMode=m;
+ $('#tabIn').classList.toggle('on',m==='in');
+ $('#tabNew').classList.toggle('on',m==='new');
+ $('#lgConfWrap').hidden=m==='in';
+ $('#lgForgot').hidden=m!=='in';
+ $('#lgGo').textContent=m==='in'?'Sign in':'Create account';
+ $('#lgPass').autocomplete=m==='in'?'current-password':'new-password';
+ $('#lgPass').placeholder=m==='new'?'At least 6 characters':'';
+ lgSay('');
+}
+function openLogin(){
+ const l=$('#login');
+ setMode('in');
+ $('#lgEmail').value=localStorage.getItem('funko_acct')||'';
+ $('#lgPass').value='';$('#lgPass2').value='';
+ if(!l.open)l.showModal();
+}
+$('#login').addEventListener('cancel',e=>e.preventDefault());
+async function doAuth(create){
+ const email=$('#lgEmail').value.trim(),pw=$('#lgPass').value;
+ if(!email||!pw){lgSay('Enter your email and password.');return}
+ if(create&&pw!==$('#lgPass2').value){lgSay('The two passwords do not match.');return}
+ lgSay(create?'Creating your account…':'Signing in…',true);
+ try{
+  const m=await fbMods();
+  const cred=create?await m.Au.createUserWithEmailAndPassword(m.auth,email,pw):await m.Au.signInWithEmailAndPassword(m.auth,email,pw);
+  const prev=localStorage.getItem('funko_uid');
+  if(prev&&prev!==cred.user.uid&&items.length&&confirm(`This device has Pops from a different account. OK = replace them with the Pops in this account. Cancel = add them to this account.`)){items=[];await save();render()}
+  localStorage.setItem('funko_uid',cred.user.uid);
+  localStorage.setItem('funko_acct',email);
+  localStorage.removeItem('funko_pull');
+  $('#lgPass').value='';$('#lgPass2').value='';
+  $('#login').close();
+  syncNow(true);
+ }catch(e){lgSay(authErr(e))}
+}
+$('#lgGo').onclick=()=>doAuth(lgMode==='new');
+$('#tabIn').onclick=()=>setMode('in');
+$('#tabNew').onclick=()=>setMode('new');
+$('#lgEye').onclick=()=>{const p=$('#lgPass'),show=p.type==='password';p.type=show?'text':'password';$('#lgEye').textContent=show?'Hide':'Show'};
+$('#login').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')$('#lgGo').click()});
+$('#lgSkip').onclick=()=>{sessionStorage.setItem('funko_skip','1');$('#login').close()};
+$('#lgForgot').onclick=async()=>{
+ const email=$('#lgEmail').value.trim();
+ if(!email){lgSay('Type your email first.');return}
+ try{const m=await fbMods();await m.Au.sendPasswordResetEmail(m.auth,email);lgSay('Password reset email sent. Check your inbox and spam folder.',true)}
+ catch(e){lgSay(authErr(e))}
+};
+function showAcct(){
+ const on=cloudOn();
+ $('#acctMsg').textContent=on?'Signed in as '+localStorage.getItem('funko_acct'):'Not signed in. Your Pops are only on this device.';
+ $('#acctBtn').textContent=on?'Sign out':'Sign in or create account';
+ $('#syncNow').style.display=on?'':'none';
+}
+$('#acctBtn').onclick=async()=>{
+ if(cloudOn()){
+  if(!confirm('Sign out? Your Pops stay on this device, but syncing stops until you sign in again.'))return;
+  try{const m=await fbMods();await m.Au.signOut(m.auth)}catch{}
+  localStorage.removeItem('funko_acct');showAcct();
+ }else{
+  $('#settings').close();
+  setTimeout(()=>{sessionStorage.removeItem('funko_skip');openLogin()},250);
+ }
+};
+$('#syncNow').onclick=()=>syncNow(true);
+async function startAuth(){
+ localStorage.removeItem('funko_cfg');
+ try{
+  const m=await fbMods();
+  const u=m.auth.currentUser;
+  if(u){localStorage.setItem('funko_acct',u.email);localStorage.setItem('funko_uid',u.uid);syncNow(!lastPull())}
+  else{localStorage.removeItem('funko_acct');if(!sessionStorage.getItem('funko_skip'))openLogin()}
+ }catch(e){if(cloudOn())$('#prog').textContent='Offline. Changes will sync when you reconnect.'}
+}
 
 function loadXLSX(){return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('Could not load the Excel reader. Check your connection and try again.'));document.head.appendChild(s)})}
 async function importSheet(file){
@@ -264,13 +348,13 @@ function exportCSV(){
 
 let pushed=false;
 function openSheet(d){if(d.open)return;d.showModal();history.pushState({s:1},'');pushed=true}
-window.addEventListener('popstate',()=>{pushed=false;document.querySelectorAll('dialog[open]').forEach(x=>x.close())});
+window.addEventListener('popstate',()=>{pushed=false;document.querySelectorAll('dialog[open]:not(#login)').forEach(x=>x.close())});
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('close',()=>{if(pushed){pushed=false;history.back()}}));
 $('#dlg').addEventListener('close',()=>{try{sessionStorage.removeItem('funko_draft')}catch{}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-back]');if(b)b.closest('dialog').close()});
 let tr=null,sx=0,sy=0,dx=0;
 document.addEventListener('touchstart',e=>{
- const d=document.querySelector('dialog[open]');if(!d){tr=null;return}
+ const d=document.querySelector('dialog[open]');if(!d||d.id==='login'){tr=null;return}
  const t=e.touches[0];if(t.clientX>40){tr=null;return}
  tr=d;sx=t.clientX;sy=t.clientY;dx=0;d.style.transition='none';
 },{passive:true});
@@ -408,10 +492,7 @@ $('#q').oninput=render;$('#sort').onchange=render;
 $('#fTheme').onchange=e=>{F.theme=e.target.value;F.collection='';render()};
 $('#fColl').onchange=e=>{F.collection=e.target.value;render()};
 $('#fType').onchange=e=>{F.type=e.target.value;render()};
-const readCfg=()=>({fbconf:$('#fbconf').value.trim(),email:$('#email').value.trim(),pass:$('#pass').value});
-$('#gear').onclick=()=>{const c=cfg();$('#fbconf').value=c.fbconf||'';$('#email').value=c.email||'';$('#pass').value=c.pass||'';$('#syncMsg').textContent='';openSheet($('#settings'))};
-$('#saveSet').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify(readCfg()));fb=null;$('#settings').close()};
-$('#syncNow').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify(readCfg()));fb=null;syncNow(true)};
+$('#gear').onclick=()=>{$('#syncMsg').textContent='';showAcct();openSheet($('#settings'))};
 $('#expCsv').onclick=exportCSV;
 $('#export').onclick=()=>download('funko-backup.json',JSON.stringify(items),'application/json');
 $('#import').onclick=()=>$('#importFile').click();
@@ -428,5 +509,5 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
  render();
  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
  try{const dr=sessionStorage.getItem('funko_draft');if(dr){const o=JSON.parse(dr);openEditor(o.it,o.isNew);if(o.paste)$('#paste').value=o.paste}}catch{}
- if(cloudOn())syncNow(!lastPull());
+ startAuth();
 })();
