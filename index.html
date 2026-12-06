@@ -1,40 +1,37 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#12122a">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Funko">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+<html lang='en'><head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>
+<meta name='theme-color' content='#12122a'>
+<meta name='apple-mobile-web-app-capable' content='yes'>
+<meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'>
+<meta name='apple-mobile-web-app-title' content='Funko'>
+<link rel='manifest' href='manifest.webmanifest'>
+<link rel='apple-touch-icon' href='icon.svg'>
+<link rel='stylesheet' href='style.css'>
 <title>Funko Tracker</title>
 </head><body>
-<header class="top"><div><h1>Funko Tracker</h1><div class="sub" id="sub">Your collection</div></div><button id="gear" class="icon" aria-label="Settings">⚙︎</button></header>
-<section id="stats"></section>
-<div class="bar"><input id="q" placeholder="Search collection"><select id="sort"><option value="name">Name</option><option value="value">Value</option><option value="added">Newest</option><option value="review">Needs review</option></select><label class="btn sm">Bulk<input id="bulk" type="file" accept="image/*" multiple hidden></label></div>
-<div id="prog" class="note pad2"></div>
-<main id="list"></main>
-<button id="add" class="fab" aria-label="Add">＋</button>
-<dialog id="dlg"></dialog>
-<dialog id="settings"><div class="sheet">
-<div class="sh"><button class="back" data-back>‹ Back</button><b>Settings</b><span class="sp"></span></div>
-<div class="pad">
-<div class="card"><b>AI photo scan</b>
-<label>Provider<select id="provider"><option value="gemini">Google Gemini (free tier)</option><option value="openai">OpenAI (paid)</option></select></label>
-<label>Gemini API key<input id="gkey" type="password" placeholder="AIza..."></label>
-<label>Gemini model<input id="gmodel" placeholder="gemini-flash-latest"></label>
-<label>OpenAI API key (optional)<input id="key" type="password" placeholder="sk-..."></label>
-<label>OpenAI model<input id="model" placeholder="gpt-4o-mini"></label></div>
-<div class="card"><b>Cloud sync (Firebase, free)</b>
-<label>Firebase config<textarea id="fbconf" rows="4" placeholder="Paste the firebaseConfig block from the Firebase console"></textarea></label>
-<label>Email<input id="email" type="email" autocapitalize="off" autocomplete="off"></label>
-<label>Password<input id="pass" type="password" autocomplete="off"></label>
-<button class="btn sec full" id="syncNow" type="button">Save and sync now</button><div id="syncMsg" class="note" style="margin-top:8px"></div></div>
-<button class="btn full" id="saveSet" type="button">Save settings</button>
-<div class="card" style="margin-top:14px"><b>Backup</b><div class="row"><button type="button" class="btn sec" id="export">Export JSON</button><button type="button" class="btn sec" id="import">Import JSON</button></div>
-<input type="file" id="importFile" accept="application/json" hidden></div>
+<header class='top'><div><h1>Funko Tracker</h1><div class='sub' id='sub'>Your collection</div></div><div class='hb'><button id='infoBtn' class='icon' aria-label='Summary'>📊</button><button id='gear' class='icon' aria-label='Settings'>⚙︎</button></div></header>
+<section id='stats'></section>
+<div class='bar'><input id='q' placeholder='Search name, number, notes'><select id='sort'><option value='name'>Name</option><option value='value'>Value (high)</option><option value='number'>Number</option><option value='added'>Newest</option><option value='review'>Needs check</option></select></div>
+<div class='filters'><select id='fTheme'></select><select id='fColl'></select><select id='fType'></select></div>
+<div id='flt' class='note pad2'></div>
+<div id='prog' class='note pad2'></div>
+<main id='list'></main>
+<button id='add' class='fab' aria-label='Add'>＋</button>
+<dialog id='dlg'></dialog>
+<dialog id='info'></dialog>
+<dialog id='settings'><div class='sheet'>
+<div class='sh'><button class='back' data-back>‹ Back</button><b>Settings</b><span class='sp'></span></div>
+<div class='pad'>
+<div class='card'><b>Import from Excel</b><div class='note' style='margin:6px 0'>Columns: THEME, COLLECTION, FUNKO NAME, NUMBER, TYPE, VALUE, NOTES. Works with .xlsx or .csv.</div><label class='btn full'>Choose file<input type='file' class='impX' accept='.xlsx,.xls,.csv' hidden></label><div id='impMsg' class='note' style='margin-top:8px'></div></div>
+<div class='card'><b>Export and backup</b><div class='row'><button type='button' class='btn sec' id='expCsv'>Export CSV</button><button type='button' class='btn sec' id='export'>Backup JSON</button></div><div class='row'><button type='button' class='btn sec' id='import'>Restore JSON</button></div><input type='file' id='importFile' accept='application/json' hidden></div>
+<div class='card'><b>Cloud sync (optional, Firebase free)</b>
+<label>Firebase config<textarea id='fbconf' rows='4' placeholder='Paste the firebaseConfig block from the Firebase console'></textarea></label>
+<label>Email<input id='email' type='email' autocapitalize='off' autocomplete='off'></label>
+<label>Password<input id='pass' type='password' autocomplete='off'></label>
+<button class='btn sec full' id='syncNow' type='button'>Save and sync now</button><div id='syncMsg' class='note' style='margin-top:8px'></div></div>
+<button class='btn full' id='saveSet' type='button'>Save settings</button>
 </div></div></dialog>
-<script src="app.js"></script>
+<script src='app.js'></script>
 </body></html>
