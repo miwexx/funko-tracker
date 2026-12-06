@@ -17,6 +17,17 @@ const isPng=p=>String(p||'').startsWith('data:image/png');
 const migrate=l=>l.map(i=>('theme' in i)?i:Object.assign(blank(),i,{collection:i.franchise||'',type:String(i.rarity||'COMMON').toUpperCase()}));
 $('#sort').insertAdjacentHTML('beforeend',`<option value='nophoto'>No photo first</option>`);
 
+const ICON_SVG=`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#3b82f6'/><stop offset='1' stop-color='#7c3aed'/></linearGradient><linearGradient id='hd' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffffff'/><stop offset='1' stop-color='#dfe3ee'/></linearGradient></defs><rect width='512' height='512' fill='url(#bg)'/><ellipse cx='256' cy='452' rx='128' ry='20' fill='#000' opacity='.28'/><rect x='170' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='278' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='194' y='318' width='124' height='96' rx='30' fill='#ff8a00'/><rect x='122' y='70' width='268' height='266' rx='96' fill='url(#hd)'/><circle cx='204' cy='200' r='34' fill='#14102e'/><circle cx='308' cy='200' r='34' fill='#14102e'/><circle cx='216' cy='186' r='11' fill='#fff'/><circle cx='320' cy='186' r='11' fill='#fff'/></svg>`;
+(()=>{
+ const img=new Image();
+ img.onload=()=>{
+  const c=document.createElement('canvas');c.width=c.height=180;c.getContext('2d').drawImage(img,0,0,180,180);
+  const u=c.toDataURL('image/png');
+  for(const rel of ['apple-touch-icon','icon']){let l=document.querySelector(`link[rel='${rel}']`);if(!l){l=document.createElement('link');l.rel=rel;document.head.appendChild(l)}l.href=u}
+ };
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(ICON_SVG);
+})();
+
 function parseSold(text){
  const lines=text.split(/\n+/).map(s=>s.trim()).filter(Boolean),out=[];
  let cur=null;
@@ -119,7 +130,7 @@ function render(){
  $('#list').innerHTML=l.map(i=>`<div class='item' data-id='${i.id}'>${i.photo?`<img class='thumb${isPng(i.photo)?'':' jpg'}' src='${i.photo}'>`:`<div class='dot' style='background:${color(i.theme)}'>${esc((i.name||'?').trim().charAt(0).toUpperCase())}</div>`}<div class='m'><div class='t'>${esc(i.name)}</div><div class='s'>${i.number?'#'+esc(i.number)+' · ':''}${esc(i.collection)}</div><div class='chips'>${i.review?`<span class='tag rev'>CHECK</span>`:''}${isChase(i)?`<span class='tag chase'>${esc(i.type&&/chase/i.test(i.type)?i.type:'CHASE')}</span>`:(i.type&&i.type!=='COMMON'?`<span class='tag'>${esc(i.type)}</span>`:'')}${i.notes?`<span class='tag n'>${esc(i.notes)}</span>`:''}</div></div><div class='val'>${money(i.value)}</div></div>`).join('')||`<div class='empty'>${items.length?'No Pops match these filters.':`No Pops yet.<br><br><label class='btn'>Import your Excel file<input type='file' class='impX' accept='.xlsx,.xls,.csv' hidden></label><br><br>or tap ＋ to add one.`}</div>`;
 }
 
-let fb=null;
+let fb=null,syncing=false;
 const parseFb=t=>{const o={};String(t||'').replace(/['"]?(\w+)['"]?\s*:\s*['"]([^'"]+)['"]/g,(m,k,v)=>{o[k]=v});return o};
 const cloudOn=()=>{const c=cfg();return !!(c.fbconf&&c.email&&c.pass)};
 async function fbInit(){
@@ -146,25 +157,49 @@ async function cloudRemove(ids){
  const f=await fbInit();
  for(let i=0;i<ids.length;i+=40){
   const b=f.F.writeBatch(f.db);
-  ids.slice(i,i+40).forEach(id=>b.delete(f.F.doc(f.db,'users',f.uid,'pops',id)));
+  ids.slice(i,i+40).forEach(id=>b.set(f.F.doc(f.db,'users',f.uid,'pops',id),{id,deleted:true,updated:Date.now()}));
   await b.commit();
  }
 }
-async function cloudPull(){const f=await fbInit();const s=await f.F.getDocs(f.F.collection(f.db,'users',f.uid,'pops'));return s.docs.map(d=>d.data())}
-async function syncNow(){
+async function cloudPull(since=0){
+ const f=await fbInit();
+ const col=f.F.collection(f.db,'users',f.uid,'pops');
+ const q=since?f.F.query(col,f.F.where('updated','>',since)):col;
+ const s=await f.F.getDocs(q);
+ return s.docs.map(d=>d.data());
+}
+const lastPull=()=>+localStorage.getItem('funko_pull')||0;
+async function syncNow(full){
+ if(syncing)return;
  const msg=t=>{const e=$('#syncMsg');if(e)e.textContent=t;$('#prog').textContent=t};
  if(!cloudOn()){msg('Cloud sync is not set up.');return}
+ syncing=true;
  try{
-  msg('Syncing…');
-  const remote=migrate(await cloudPull()),map=new Map(items.map(i=>[i.id,i]));
-  remote.forEach(r=>{const l=map.get(r.id);if(!l||(r.updated||0)>(l.updated||0))map.set(r.id,r)});
+  const since=full?0:Math.max(0,lastPull()-60000);
+  if(!since)msg('Syncing…');
+  const raw=await cloudPull(since);
+  const dead=new Set(raw.filter(r=>r.deleted).map(r=>r.id));
+  const remote=migrate(raw.filter(r=>!r.deleted));
+  const map=new Map(items.map(i=>[i.id,i]));
+  let changed=0;
+  dead.forEach(id=>{if(map.delete(id))changed++});
+  remote.forEach(r=>{const l=map.get(r.id);if(!l||(r.updated||0)>(l.updated||0)){map.set(r.id,r);changed++}});
   items=[...map.values()];
-  const rm=new Map(remote.map(r=>[r.id,r])),up=items.filter(i=>{const r=rm.get(i.id);return !r||(i.updated||0)>(r.updated||0)});
-  await save();render();await cloudPush(up);
+  let up=[];
+  if(!since){
+   const rm=new Map(remote.map(r=>[r.id,r]));
+   up=items.filter(i=>{const r=rm.get(i.id);return !r||(i.updated||0)>(r.updated||0)});
+   up.forEach(i=>{i.updated=Date.now()});
+  }
+  await save();render();
+  if(up.length)await cloudPush(up);
+  localStorage.setItem('funko_pull',String(Math.max(lastPull(),...raw.map(r=>r.updated||0),since?0:Date.now()-60000)));
   localStorage.setItem('funko_last',String(Date.now()));
-  msg(`Synced ${items.length} Pops (${up.length} uploaded)`);
+  msg(since?(changed?`${changed} updates from your other devices`:''):`Synced ${items.length} Pops (${up.length} uploaded)`);
  }catch(e){msg('Sync failed: '+e.message)}
+ syncing=false;
 }
+const autoSync=()=>{if(cloudOn()&&Date.now()-(+localStorage.getItem('funko_last')||0)>20000)syncNow(false)};
 const push1=it=>{it.updated=Date.now();save();cloudPush([it]).catch(e=>{$('#prog').textContent='Cloud save failed: '+e.message})};
 
 function loadXLSX(){return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('Could not load the Excel reader. Check your connection and try again.'));document.head.appendChild(s)})}
@@ -212,7 +247,7 @@ async function doImport(e){
   const warn=[miss.name&&`${miss.name} without a name`,miss.number&&`${miss.number} without a number`,miss.value&&`${miss.value} without a value`].filter(Boolean);
   say(`Imported ${out.length} Pops, total value ${money(out.reduce((t,i)=>t+val(i),0))}.`+(warn.length?' Marked CHECK: '+warn.join(', ')+'.':''));
   if(cloudOn()){
-   try{await cloudPush(out);if(replace){const keep=new Set(out.map(i=>i.id));const remote=await cloudPull();await cloudRemove(remote.map(r=>r.id).filter(id=>!keep.has(id)))}}
+   try{await cloudPush(out);if(replace){const keep=new Set(out.map(i=>i.id));const remote=(await cloudPull(0)).filter(r=>!r.deleted);await cloudRemove(remote.map(r=>r.id).filter(id=>!keep.has(id)))}}
    catch(er){say('Imported, but cloud sync failed: '+er.message)}
   }
  }catch(err){say('Import failed: '+err.message)}
@@ -262,6 +297,7 @@ function openEditor(src,forceNew){
  <div class='row'><label class='btn sec'>📷 Add photo<input type='file' id='ph' accept='image/*' hidden></label><button class='btn sec' id='pasteImg'>📋 Paste image</button></div>
  <div class='row'><button class='btn sec' id='findImg'>🔎 Find online</button><button class='btn sec' id='rmImg'>Remove photo</button></div>
  <div id='pmsg' class='note'></div>
+ <div class='note' style='margin-bottom:10px'>On a computer: copy an image and press Ctrl+V (Cmd+V on Mac), or drag an image file onto the photo.</div>
  <div class='card'>
  <label>Funko name<input id='f_name' value='${esc(it.name)}' autocomplete='off'></label>
  <div class='row'><label>Number<input id='f_number' inputmode='numeric' value='${esc(it.number)}'></label><label>Value ($)<input id='f_value' inputmode='decimal' value='${esc(it.value)}'></label></div>
@@ -294,6 +330,14 @@ function openEditor(src,forceNew){
  };
  $('#ph').onchange=e=>{const f=e.target.files[0];if(f)setPhoto(()=>fitImage(URL.createObjectURL(f)));e.target.value=''};
  $('#pasteImg').onclick=()=>setPhoto(clipImage);
+ document.onpaste=e=>{
+  if(!d.open)return;
+  const f=[...(e.clipboardData?e.clipboardData.files:[])].find(x=>x.type.startsWith('image/'));
+  if(f){e.preventDefault();setPhoto(()=>fitImage(URL.createObjectURL(f)))}
+ };
+ const ph=$('#photo');
+ ph.ondragover=e=>e.preventDefault();
+ ph.ondrop=e=>{e.preventDefault();const f=[...e.dataTransfer.files].find(x=>x.type.startsWith('image/'));if(f)setPhoto(()=>fitImage(URL.createObjectURL(f)))};
  $('#findImg').onclick=()=>{read();window.open('https://www.google.com/search?tbm=isch&q='+encodeURIComponent(['funko pop',it.name,it.number?'#'+it.number:'',it.collection].filter(Boolean).join(' ')),'_blank')};
  $('#rmImg').onclick=()=>{delete it.photo;$('#photo').innerHTML=photoHtml();$('#pmsg').textContent='Photo removed. Tap Save.';saveDraft()};
  $('#ebay').onclick=()=>{saveDraft();read();window.open(ebayUrl(it),'_blank')};
@@ -367,7 +411,7 @@ $('#fType').onchange=e=>{F.type=e.target.value;render()};
 const readCfg=()=>({fbconf:$('#fbconf').value.trim(),email:$('#email').value.trim(),pass:$('#pass').value});
 $('#gear').onclick=()=>{const c=cfg();$('#fbconf').value=c.fbconf||'';$('#email').value=c.email||'';$('#pass').value=c.pass||'';$('#syncMsg').textContent='';openSheet($('#settings'))};
 $('#saveSet').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify(readCfg()));fb=null;$('#settings').close()};
-$('#syncNow').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify(readCfg()));fb=null;syncNow()};
+$('#syncNow').onclick=()=>{localStorage.setItem('funko_cfg',JSON.stringify(readCfg()));fb=null;syncNow(true)};
 $('#expCsv').onclick=exportCSV;
 $('#export').onclick=()=>download('funko-backup.json',JSON.stringify(items),'application/json');
 $('#import').onclick=()=>$('#importFile').click();
@@ -375,7 +419,8 @@ $('#importFile').onchange=async e=>{try{items=migrate(JSON.parse(await e.target.
 
 const refresh=()=>{render();const d=document.querySelector('dialog[open]');if(d){d.style.visibility='hidden';void d.offsetHeight;d.style.visibility=''}};
 window.addEventListener('pageshow',refresh);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();autoSync()}});
+setInterval(()=>{if(!document.hidden)autoSync()},60000);
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 (async()=>{
@@ -383,5 +428,5 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
  render();
  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
  try{const dr=sessionStorage.getItem('funko_draft');if(dr){const o=JSON.parse(dr);openEditor(o.it,o.isNew);if(o.paste)$('#paste').value=o.paste}}catch{}
- if(cloudOn()&&Date.now()-(+localStorage.getItem('funko_last')||0)>6*3600*1000)syncNow();
+ if(cloudOn())syncNow(!lastPull());
 })();
