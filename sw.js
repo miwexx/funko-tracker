@@ -1,5 +1,5 @@
-const C='funko-v6';
-const A=['./','index.html','app.js','style.css','manifest.webmanifest','icon.svg'];
+const C='funko-v7';
+const A=['./','index.html','app.js','tweaks.js','style.css','manifest.webmanifest','icon.svg'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(A)).catch(()=>{}));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
 self.addEventListener('fetch',e=>{
