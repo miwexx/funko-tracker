@@ -14,7 +14,7 @@ const uniq=(list,k)=>[...new Set(list.map(i=>i[k]).filter(Boolean))].sort((a,b)=
 const isChase=i=>/chase/i.test(((i.type||'')+' '+(i.notes||'')).replace(/non[- ]?chase/gi,''));
 const isPng=p=>String(p||'').startsWith('data:image/png');
 const migrate=l=>l.map(i=>('theme' in i)?i:Object.assign(blank(),i,{collection:i.franchise||'',type:String(i.rarity||'COMMON').toUpperCase()}));
-const APP_VER='2026-12-06.1';
+const APP_VER='2026-12-06.2';
 $('#sort').insertAdjacentHTML('beforeend',`<option value='nophoto'>No photo first</option>`);
 
 const ICON_SVG=`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#3b82f6'/><stop offset='1' stop-color='#7c3aed'/></linearGradient><linearGradient id='hd' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffffff'/><stop offset='1' stop-color='#dfe3ee'/></linearGradient></defs><rect width='512' height='512' fill='url(#bg)'/><ellipse cx='256' cy='452' rx='128' ry='20' fill='#000' opacity='.28'/><rect x='170' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='278' y='396' width='64' height='44' rx='20' fill='#1f1147'/><rect x='194' y='318' width='124' height='96' rx='30' fill='#ff8a00'/><rect x='122' y='70' width='268' height='266' rx='96' fill='url(#hd)'/><circle cx='204' cy='200' r='34' fill='#14102e'/><circle cx='308' cy='200' r='34' fill='#14102e'/><circle cx='216' cy='186' r='11' fill='#fff'/><circle cx='320' cy='186' r='11' fill='#fff'/></svg>`;
