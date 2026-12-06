@@ -1,6 +1,7 @@
 const UA='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const str=v=>String(v==null?'':v).trim().slice(0,200);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let SELF='';
 
 function trusted(req,url){
@@ -21,19 +22,30 @@ function safeUrl(s){
 }
 async function alive(u){
  try{
-  const r=await fetch(u,{headers:{'user-agent':UA,'accept':'text/html,*/*'},redirect:'follow'});
+  const r=await fetch(u,{headers:{'user-agent':UA,'accept':'text/html,*/*'},redirect:'follow',signal:AbortSignal.timeout(7000)});
   if(r.body)r.body.cancel().catch(()=>{});
   return r.ok?r.url:null;
  }catch(e){return null}
 }
 
+const models=env=>[env.GEMINI_MODEL,'gemini-2.5-flash','gemini-2.5-flash-lite'].filter((m,i,a)=>m&&a.indexOf(m)===i);
 async function gem(env,body){
  if(!env.GEMINI_API_KEY)throw new Error('The Gemini key is not set on the Worker yet.');
- const m=env.GEMINI_MODEL||'gemini-flash-latest';
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify(body)});
- const t=await r.text();
- if(!r.ok)throw new Error('Gemini '+r.status+': '+t.slice(0,300));
- return JSON.parse(t);
+ let last='';
+ for(const m of models(env)){
+  for(let k=0;k<2;k++){
+   let r,t;
+   try{
+    r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},body:JSON.stringify(body),signal:AbortSignal.timeout(40000)});
+    t=await r.text();
+   }catch(e){last=m+': no answer in time';break}
+   if(r.ok)return JSON.parse(t);
+   last=m+' answered '+r.status+': '+t.replace(/\s+/g,' ').slice(0,200);
+   if(r.status===503&&k===0){await wait(1500);continue}
+   break;
+  }
+ }
+ throw new Error('Gemini could not help right now. Last answer from '+last);
 }
 const textOf=d=>(((d.candidates||[])[0]||{}).content||{}).parts?(((d.candidates||[])[0].content.parts)||[]).map(p=>p.text||'').join(''):'';
 function parseArr(t){
@@ -72,8 +84,12 @@ async function identify(env,dataUrl){
  const q=str(read.search_query)||[read.name,read.number,read.series].filter(Boolean).join(' ');
  if(!q)throw new Error('Could not read the box. Try a closer, brighter photo.');
  const hint=[].concat(read.stickers||[],read.chase_clues||[]).filter(Boolean).join(', ');
- const res=await searchProducts(env,'Funko Pop '+q,hint);
- return Object.assign({read:read},res);
+ try{
+  const res=await searchProducts(env,'Funko Pop '+q,hint);
+  return Object.assign({read:read},res);
+ }catch(e){
+  return {read:read,candidates:[],sources:[],note:'I read the box, but the web search failed: '+String((e&&e.message)||e)};
+ }
 }
 
 function metas(html,names){
@@ -113,12 +129,12 @@ async function pageImages(href){
  let title='';
  if(/\/products\/[^/]+\/?$/.test(base.pathname)){
   try{
-   const jr=await fetch(base.origin+base.pathname.replace(/\/$/,'')+'.json',{headers:{'user-agent':UA,'accept':'application/json'}});
+   const jr=await fetch(base.origin+base.pathname.replace(/\/$/,'')+'.json',{headers:{'user-agent':UA,'accept':'application/json'},signal:AbortSignal.timeout(8000)});
    if(jr.ok){const j=await jr.json();if(j.product){title=j.product.title||'';(j.product.images||[]).forEach(i=>add(i.src))}}
   }catch(e){}
   if(out.length)return {title:title,images:out.slice(0,10),via:'shopify'};
  }
- const r=await fetch(href,{headers:{'user-agent':UA,'accept':'text/html,*/*','accept-language':'en-US,en;q=0.9'},redirect:'follow'});
+ const r=await fetch(href,{headers:{'user-agent':UA,'accept':'text/html,*/*','accept-language':'en-US,en;q=0.9'},redirect:'follow',signal:AbortSignal.timeout(12000)});
  if(!r.ok)return {error:'The page answered '+r.status+'. The site may block automatic access.',images:[]};
  const html=await r.text();
  title=(metas(html,['og:title'])[0]||((/<title>([^<]*)/i.exec(html)||[])[1])||'').trim();
@@ -141,7 +157,7 @@ async function pageImages(href){
 }
 async function proxyImg(href){
  const u=new URL(href);
- const r=await fetch(href,{headers:{'user-agent':UA,'accept':'image/jpeg,image/png,image/webp,image/*;q=0.8','referer':u.origin+'/'},redirect:'follow'});
+ const r=await fetch(href,{headers:{'user-agent':UA,'accept':'image/jpeg,image/png,image/webp,image/*;q=0.8','referer':u.origin+'/'},redirect:'follow',signal:AbortSignal.timeout(15000)});
  if(!r.ok)return J({error:'image answered '+r.status},502);
  const ct=r.headers.get('content-type')||'';
  if(ct.indexOf('image/')!==0)return J({error:'not an image'},415);
@@ -153,7 +169,7 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,v:1});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,v:2,models:models(env)});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/img'){
