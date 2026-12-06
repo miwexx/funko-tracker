@@ -13,6 +13,7 @@ const blank=()=>({id:crypto.randomUUID(),theme:'',collection:'',name:'',number:'
 const val=i=>parseFloat(i.value)||0;
 const uniq=(list,k)=>[...new Set(list.map(i=>i[k]).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b)));
 const isChase=i=>/chase/i.test(((i.type||'')+' '+(i.notes||'')).replace(/non[- ]?chase/gi,''));
+const isPng=p=>String(p||'').startsWith('data:image/png');
 const migrate=l=>l.map(i=>('theme' in i)?i:Object.assign(blank(),i,{collection:i.franchise||'',type:String(i.rarity||'COMMON').toUpperCase()}));
 $('#sort').insertAdjacentHTML('beforeend',`<option value='nophoto'>No photo first</option>`);
 
@@ -51,7 +52,43 @@ function ebayUrl(i){
  return 'https://www.ebay.com/sch/i.html?_nkw='+encodeURIComponent(p.filter(Boolean).join(' '))+'&LH_Sold=1&LH_Complete=1&_sop=13&_sacat=0';
 }
 
-function fitImage(src,max=420){return new Promise((ok,no)=>{const img=new Image();img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.78))};img.onerror=()=>no(new Error('Could not read this image.'));img.src=src})}
+const loadImg=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(new Error('Could not read this image.'));i.src=src});
+function cutCanvas(c){
+ const w=c.width,h=c.height,x=c.getContext('2d'),im=x.getImageData(0,0,w,h),d=im.data;
+ const isBg=p=>{const r=d[p],g=d[p+1],b=d[p+2];return r>=228&&g>=228&&b>=228&&Math.max(r,g,b)-Math.min(r,g,b)<=22};
+ let edge=0,white=0;
+ for(let i=0;i<w;i++){for(const j of [0,h-1]){edge++;if(isBg((j*w+i)*4))white++}}
+ for(let j=0;j<h;j++){for(const i of [0,w-1]){edge++;if(isBg((j*w+i)*4))white++}}
+ if(white/edge<0.85)return null;
+ const bg=new Uint8Array(w*h),st=[];
+ const push=(i,j)=>{const q=j*w+i;if(!bg[q]&&isBg(q*4)){bg[q]=1;st.push(q)}};
+ for(let i=0;i<w;i++){push(i,0);push(i,h-1)}
+ for(let j=0;j<h;j++){push(0,j);push(w-1,j)}
+ while(st.length){const q=st.pop(),i=q%w,j=(q-i)/w;if(i>0)push(i-1,j);if(i<w-1)push(i+1,j);if(j>0)push(i,j-1);if(j<h-1)push(i,j+1)}
+ let minX=w,minY=h,maxX=-1,maxY=-1;
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const q=j*w+i,p=q*4;
+  if(bg[q]){d[p+3]=0;continue}
+  const near=(i>0&&bg[q-1])||(i<w-1&&bg[q+1])||(j>0&&bg[q-w])||(j<h-1&&bg[q+w]);
+  if(near){const m=Math.min(d[p],d[p+1],d[p+2]);if(m>190)d[p+3]=Math.round(255*(1-Math.min(1,(m-190)/65)))}
+  if(d[p+3]>20){if(i<minX)minX=i;if(i>maxX)maxX=i;if(j<minY)minY=j;if(j>maxY)maxY=j}
+ }
+ if(maxX<0)return null;
+ x.putImageData(im,0,0);
+ const pad=4,sx=Math.max(0,minX-pad),sy=Math.max(0,minY-pad),sw=Math.min(w,maxX+pad+1)-sx,sh=Math.min(h,maxY+pad+1)-sy;
+ if(sw*sh<w*h*0.04)return null;
+ const o=document.createElement('canvas');o.width=sw;o.height=sh;o.getContext('2d').drawImage(c,sx,sy,sw,sh,0,0,sw,sh);
+ return o.toDataURL('image/png');
+}
+async function fitImage(src,max=520){
+ const img=await loadImg(src);
+ const k=Math.min(1,max/Math.max(img.width,img.height));
+ const w=Math.max(1,Math.round(img.width*k)),h=Math.max(1,Math.round(img.height*k));
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const x=c.getContext('2d',{willReadFrequently:true});
+ x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(img,0,0,w,h);
+ return cutCanvas(c)||c.toDataURL('image/jpeg',.82);
+}
 async function clipImage(){
  if(!navigator.clipboard||!navigator.clipboard.read)throw new Error('Paste is not supported here. Use Add photo instead.');
  const list=await navigator.clipboard.read();
@@ -79,7 +116,7 @@ function render(){
  $('#sub').textContent=items.length?`${items.length} Pops · ${ph} with photos`:'Your collection';
  $('#stats').innerHTML=`<div><b>${items.length}</b>Pops</div><div><b>${money(tv)}</b>Total value</div><div><b>${money(items.length?tv/items.length:0)}</b>Average</div>`;
  $('#flt').textContent=l.length!==items.length?`Showing ${l.length} of ${items.length} · ${money(fv)}`:'';
- $('#list').innerHTML=l.map(i=>`<div class='item' data-id='${i.id}'>${i.photo?`<img class='thumb' src='${i.photo}'>`:`<div class='dot' style='background:${color(i.theme)}'>${esc((i.name||'?').trim().charAt(0).toUpperCase())}</div>`}<div class='m'><div class='t'>${esc(i.name)}</div><div class='s'>${i.number?'#'+esc(i.number)+' · ':''}${esc(i.collection)}</div><div class='chips'>${i.review?`<span class='tag rev'>CHECK</span>`:''}${isChase(i)?`<span class='tag chase'>${esc(i.type&&/chase/i.test(i.type)?i.type:'CHASE')}</span>`:(i.type&&i.type!=='COMMON'?`<span class='tag'>${esc(i.type)}</span>`:'')}${i.notes?`<span class='tag n'>${esc(i.notes)}</span>`:''}</div></div><div class='val'>${money(i.value)}</div></div>`).join('')||`<div class='empty'>${items.length?'No Pops match these filters.':`No Pops yet.<br><br><label class='btn'>Import your Excel file<input type='file' class='impX' accept='.xlsx,.xls,.csv' hidden></label><br><br>or tap ＋ to add one.`}</div>`;
+ $('#list').innerHTML=l.map(i=>`<div class='item' data-id='${i.id}'>${i.photo?`<img class='thumb${isPng(i.photo)?'':' jpg'}' src='${i.photo}'>`:`<div class='dot' style='background:${color(i.theme)}'>${esc((i.name||'?').trim().charAt(0).toUpperCase())}</div>`}<div class='m'><div class='t'>${esc(i.name)}</div><div class='s'>${i.number?'#'+esc(i.number)+' · ':''}${esc(i.collection)}</div><div class='chips'>${i.review?`<span class='tag rev'>CHECK</span>`:''}${isChase(i)?`<span class='tag chase'>${esc(i.type&&/chase/i.test(i.type)?i.type:'CHASE')}</span>`:(i.type&&i.type!=='COMMON'?`<span class='tag'>${esc(i.type)}</span>`:'')}${i.notes?`<span class='tag n'>${esc(i.notes)}</span>`:''}</div></div><div class='val'>${money(i.value)}</div></div>`).join('')||`<div class='empty'>${items.length?'No Pops match these filters.':`No Pops yet.<br><br><label class='btn'>Import your Excel file<input type='file' class='impX' accept='.xlsx,.xls,.csv' hidden></label><br><br>or tap ＋ to add one.`}</div>`;
 }
 
 let fb=null;
@@ -98,9 +135,9 @@ const clean=o=>JSON.parse(JSON.stringify(o));
 async function cloudPush(list){
  if(!cloudOn()||!list.length)return;
  const f=await fbInit();
- for(let i=0;i<list.length;i+=20){
+ for(let i=0;i<list.length;i+=10){
   const b=f.F.writeBatch(f.db);
-  list.slice(i,i+20).forEach(it=>b.set(f.F.doc(f.db,'users',f.uid,'pops',it.id),clean(it)));
+  list.slice(i,i+10).forEach(it=>b.set(f.F.doc(f.db,'users',f.uid,'pops',it.id),clean(it)));
   await b.commit();
  }
 }
@@ -124,6 +161,7 @@ async function syncNow(){
   items=[...map.values()];
   const rm=new Map(remote.map(r=>[r.id,r])),up=items.filter(i=>{const r=rm.get(i.id);return !r||(i.updated||0)>(r.updated||0)});
   await save();render();await cloudPush(up);
+  localStorage.setItem('funko_last',String(Date.now()));
   msg(`Synced ${items.length} Pops (${up.length} uploaded)`);
  }catch(e){msg('Sync failed: '+e.message)}
 }
@@ -216,7 +254,7 @@ function openEditor(src,forceNew){
  const it=src?JSON.parse(JSON.stringify(src)):blank();
  const d=$('#dlg');
  const dl=(id,k)=>`<datalist id='${id}'>${uniq(items,k).map(v=>`<option value='${esc(v)}'>`).join('')}</datalist>`;
- const photoHtml=()=>it.photo?`<img src='${it.photo}'>`:`<div class='ph'>No photo</div>`;
+ const photoHtml=()=>it.photo?`<img class='${isPng(it.photo)?'':'jpg'}' src='${it.photo}'>`:`<div class='ph'>No photo</div>`;
  d.innerHTML=`<div class='sheet'>
  <div class='sh'><button class='back' data-back>‹ Back</button><b>${isNew?'New Pop':'Pop details'}</b><button id='sv' class='save'>Save</button></div>
  <div class='pad'>
@@ -251,7 +289,7 @@ function openEditor(src,forceNew){
  d.oninput=saveDraft;
  const setPhoto=async fn=>{
   const m=$('#pmsg');
-  try{m.textContent='Working…';it.photo=await fn();$('#photo').innerHTML=photoHtml();m.textContent='Photo added. Tap Save.';saveDraft()}
+  try{m.textContent='Working…';it.photo=await fn();$('#photo').innerHTML=photoHtml();m.textContent=isPng(it.photo)?'Photo added with the background removed. Tap Save.':'Photo added. The background was not plain white, so it was kept. Tap Save.';saveDraft()}
   catch(e){m.textContent=e.message}
  };
  $('#ph').onchange=e=>{const f=e.target.files[0];if(f)setPhoto(()=>fitImage(URL.createObjectURL(f)));e.target.value=''};
@@ -301,6 +339,24 @@ function openInfo(){
  openSheet(d);
 }
 
+$('#settings .pad').insertAdjacentHTML('afterbegin',`<div class='card'><b>Photos</b><div class='note' style='margin:6px 0'>Remove the white background from photos you already added.</div><button type='button' class='btn sec full' id='cutAll'>Remove white backgrounds</button><div id='cutMsg'></div></div>`);
+$('#cutAll').onclick=async()=>{
+ const m=$('#cutMsg'),todo=items.filter(i=>i.photo&&!isPng(i.photo));
+ let n=0;
+ for(const it of todo){
+  try{
+   const img=await loadImg(it.photo),c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+   const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0);
+   const o=cutCanvas(c);if(o){it.photo=o;it.updated=Date.now();n++}
+  }catch{}
+  m.textContent=`Working… ${n} updated`;
+  await new Promise(r=>setTimeout(r));
+ }
+ await save();render();
+ m.textContent=`Done. ${n} of ${todo.length} photos updated (the rest do not have a plain white background).`;
+ if(n&&cloudOn())cloudPush(items.filter(i=>isPng(i.photo))).catch(()=>{});
+};
+
 $('#add').onclick=()=>openEditor();
 $('#infoBtn').onclick=openInfo;
 $('#list').onclick=e=>{const c=e.target.closest('.item');if(c)openEditor(items.find(i=>i.id===c.dataset.id))};
@@ -327,5 +383,5 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
  render();
  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
  try{const dr=sessionStorage.getItem('funko_draft');if(dr){const o=JSON.parse(dr);openEditor(o.it,o.isNew);if(o.paste)$('#paste').value=o.paste}}catch{}
- if(cloudOn())syncNow();
+ if(cloudOn()&&Date.now()-(+localStorage.getItem('funko_last')||0)>6*3600*1000)syncNow();
 })();
