@@ -12,6 +12,9 @@ st.textContent=`
 .sn-photo{display:block;max-height:190px;max-width:100%;margin:0 auto 12px;border-radius:16px;box-shadow:0 8px 24px #0008;object-fit:contain}
 .sn-read{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .sn-read span{background:rgba(255,255,255,.12);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
+.sn-imgs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px;margin:12px 0}
+.sn-img-pick{width:100%;aspect-ratio:1;border-radius:12px;border:2px solid var(--line);background:#fff;object-fit:contain;cursor:pointer;padding:4px}
+.sn-img-pick.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
 .sn-foot{position:sticky;bottom:0;padding:12px 0 4px;background:linear-gradient(rgba(18,18,42,0),var(--bg) 40%)}
 .sn-err{color:#ff9a9a;font-size:14px;margin:12px 0}
 .sn-q{display:flex;gap:8px;margin:10px 0}
@@ -52,7 +55,7 @@ function menu(){
  shell('Add A Pop',seg()+
  "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box and I will find the exact Pop.</span></div></button>"+
  "<button class='sn-big' data-a='pick' type='button'><i>\ud83d\uddbc\ufe0f</i><div><b>Choose A Photo</b><span>Pick a picture from your photo library.</span></div></button>"+
- "<button class='sn-big' data-a='find' type='button'><i>\ud83d\udd0e</i><div><b>Search By Name Or Number</b><span>Type what you know.</span></div></button>"+
+ "<button class='sn-big' data-a='find' type='button'><i>\ud83d\udd0e</i><div><b>Search By Name Or Number</b><span>Type what you know or enter barcode.</span></div></button>"+
  "<button class='sn-big' data-a='man' type='button'><i>\u270f\ufe0f</i><div><b>Add Manually</b><span>Fill in the details yourself.</span></div></button>"+
  "<input type='file' id='snCam' accept='image/*' capture='environment' hidden>"+
  "<input type='file' id='snPick' accept='image/*' hidden>");
@@ -60,7 +63,7 @@ function menu(){
 
 function searchForm(msg){
  shell('Search',seg()+
-  "<div class='sn-q'><input id='snQ' placeholder='For example: Baek Yoonho 2273' autocomplete='off'><button class='btn' type='button' data-act='search'>Search</button></div>"+
+  "<div class='sn-q'><input id='snQ' placeholder='Enter name, #number, or 12-digit barcode' autocomplete='off'><button class='btn' type='button' data-act='search'>Search</button></div>"+
   (msg?"<div class='sn-err'>"+esc(msg)+"</div>":"")+
   "<button class='btn sec full' type='button' data-a='menu'>Back To Options</button>");
 }
@@ -86,20 +89,82 @@ async function api(path,opt,ms){
  }finally{clearTimeout(tm)}
 }
 
+// 1. Try detecting a barcode in image first
+async function scanBarcode(blob){
+ if('BarcodeDetector' in window){
+  try{
+   const det=new BarcodeDetector({formats:['upc_a','upc_e','ean_13']});
+   const bmp=await createImageBitmap(blob);
+   const codes=await det.detect(bmp);
+   if(codes.length)return codes[0].rawValue;
+  }catch(e){}
+ }
+ return null;
+}
+
+// Smart Photo Handler: if barcode on bottom -> barcode catalog + stock photos; if front -> Gemini AI!
 async function handleFile(f){
  try{
+  working('Analyzing photo\u2026');
+  const barcode=await scanBarcode(f);
+  if(barcode){
+   await handleUpc(barcode);
+   return;
+  }
   const raw=await readFile(f);
   S.photo=await fitImage(raw,1280);
-  working('Reading box details from photo\u2026');
+  working('AI reading box front (character, number, stickers)\u2026');
   const res=await api('/api/identify',{method:'POST',body:JSON.stringify({image:S.photo})},40000);
   S.read=res.read||{};
   showIdentifiedResult();
  }catch(e){fail(e.message)}
 }
 
+async function handleUpc(upc){
+ working('Barcode detected! Looking up official details & photos\u2026');
+ try{
+  const res=await api('/api/barcode?upc='+encodeURIComponent(upc),null,15000);
+  if(res.error)throw new Error(res.error);
+  const t=res.title||'';
+  const numM=/#?(\d{2,5})\b/.exec(t);
+  const num=numM?numM[1]:'';
+  let name=t.replace(/Funko\s+POP!?\s*(Animation|Movies|Television|Heroes|Games|Disney)?\s*:?/i,'').trim();
+  if(num)name=name.replace(new RegExp('#?'+num),'').trim();
+  name=name.replace(/^[-–—:\s]+|[-–—:\s]+$/g,'');
+
+  S.read={name:name||t,number:num,series:res.brand||guessTheme(t),upc:upc};
+  S.imgs=res.images||[];
+  showBarcodeResult();
+ }catch(e){fail(e.message)}
+}
+
+function showBarcodeResult(){
+ const r=S.read||{};
+ const imgHtml=S.imgs.length?
+  "<div class='note'>Found official photos. Tap any to include:</div><div class='sn-imgs-grid'>"+
+  S.imgs.map((u,i)=>"<img class='sn-img-pick on' data-img-idx='"+i+"' src='"+esc(u)+"'>").join('')+"</div>":
+  "<div class='note'>No stock photos found for this barcode.</div>";
+
+ shell('Barcode Found!',
+  seg()+
+  "<div class='card' style='margin-bottom:12px'>"+
+   "<b style='font-size:16px'>"+esc(r.name)+"</b>"+
+   "<div style='color:var(--mut);font-size:13px;margin-top:4px'>#"+esc(r.number)+" \u00b7 "+esc(r.series)+"</div>"+
+  "</div>"+
+  imgHtml+
+  "<div class='sn-foot'>"+
+   "<button class='btn full' type='button' data-act='saveBarcode'>Add To "+(S.want?'Wishlist':'Collection')+"</button>"+
+   "<button class='btn sec full' type='button' data-a='menu'>Cancel</button>"+
+  "</div>");
+}
+
 async function runSearch(q){
  q=String(q||'').trim();
- if(!q){searchForm('Type a name or number first.');return}
+ if(!q){searchForm('Type a name, number, or barcode.');return}
+ if(/^\d{10,14}$/.test(q)){
+  await handleUpc(q);
+  return;
+ }
  S.photo=null;
  working('Searching for \u201c'+q+'\u201d\u2026');
  try{
@@ -174,6 +239,11 @@ function onClick(e){
   dlg().querySelectorAll('.sn-seg button').forEach(b=>b.classList.toggle('on',(b.dataset.w==='1')===S.want));
   return;
  }
+ const imgPick=t.closest('.sn-img-pick');
+ if(imgPick){
+  imgPick.classList.toggle('on');
+  return;
+ }
  const a=t.closest('[data-a]');
  if(a){
   const k=a.dataset.a;
@@ -189,6 +259,14 @@ function onClick(e){
   if(act.dataset.act==='search'){
    const q=g('snQ');
    runSearch(q?q.value:'');
+  }else if(act.dataset.act==='saveBarcode'){
+   const r=S.read||{};
+   const selectedPics=[];
+   dlg().querySelectorAll('.sn-img-pick.on').forEach(el=>{
+    const idx=+el.dataset.imgIdx;
+    if(S.imgs[idx])selectedPics.push(S.imgs[idx]);
+   });
+   saveImportedPop(r.name,r.number,r.series,r.upc?'UPC: '+r.upc:'',selectedPics);
   }else if(act.dataset.act==='savePop'){
    const nm=(g('snEditName')||{}).value||S.read.name;
    const num=(g('snEditNum')||{}).value||S.read.number;
