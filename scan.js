@@ -35,6 +35,18 @@ const THEMES = [
 ];
 const guessTheme = t => { for (const p of THEMES) { if (p[0].test(t)) return p[1]; } return 'OTHER'; };
 
+function normalizeRead(r) {
+ r = r || {};
+ const stk = (Array.isArray(r.stickers) ? r.stickers : []).map(x => String(x).trim()).filter(Boolean);
+ const variant = String(r.variant || '').trim();
+ const chase = /chase/i.test(variant) || stk.some(x => /chase/i.test(x));
+ let name = String(r.name || '').trim();
+ const vClean = variant.replace(/chase/ig, '').replace(/^[\s,()\-]+|[\s,()\-]+$/g, '');
+ if (vClean && name.toLowerCase().indexOf(vClean.toLowerCase()) < 0) name += ' (' + vClean + ')';
+ const notes = stk.filter(x => !/chase/i.test(x)).join(' \u00b7 ');
+ return { name: name, number: String(r.number || '').replace(/\D/g, ''), series: String(r.series || '').trim(), type: chase ? 'CHASE' : 'COMMON', notes: notes, upc: r.upc };
+}
+
 function dlg() {
  let d = g('scanDlg');
  if (d) return d;
@@ -114,7 +126,7 @@ async function handleFile(f) {
   S.photo = await fitImage(raw, 1280);
   working('AI reading box front (character, number, stickers)\u2026');
   const res = await api('/api/identify', { method: 'POST', body: JSON.stringify({ image: S.photo }) }, 40000);
-  S.read = res.read || {};
+  S.read = normalizeRead(res.read);
   showIdentifiedResult();
  } catch (e) { fail(e.message); }
 }
@@ -131,7 +143,7 @@ async function handleUpc(upc) {
   if (num) name = name.replace(new RegExp('#?' + num), '').trim();
   name = name.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
 
-  S.read = { name: name || t, number: num, series: res.brand || guessTheme(t), upc: upc };
+  S.read = { name: name || t, number: num, series: res.brand || guessTheme(t), type: /chase/i.test(t) ? 'CHASE' : 'COMMON', notes: '', upc: upc };
   S.imgs = res.images || [];
   showBarcodeResult();
  } catch (e) { fail(e.message); }
@@ -165,6 +177,7 @@ function openInEditor(f, autoFind) {
   number: String(f.number || '').replace(/\D/g, ''),
   collection: f.series || '',
   theme: guessTheme((f.series || '') + ' ' + (f.name || '')),
+  type: String(f.type || 'COMMON').toUpperCase(),
   notes: f.notes || '',
   status: w ? 'want' : 'own'
  });
@@ -194,12 +207,12 @@ async function runSearch(q) {
  let name = q;
  if (num) name = name.replace(new RegExp('#?' + num), '').trim();
  name = name.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
- openInEditor({ name: name || q, number: num, series: '', notes: '' }, true);
+ openInEditor({ name: name || q, number: num, series: '', type: /chase/i.test(q) ? 'CHASE' : 'COMMON', notes: '' }, true);
 }
 
 function showIdentifiedResult() {
  const r = S.read || {};
- const chips = [r.name, r.number ? ('#' + r.number) : '', r.series, r.variant].concat(r.stickers || []).filter(Boolean);
+ const chips = [r.name, r.number ? ('#' + r.number) : '', r.series, r.type === 'CHASE' ? 'Chase' : ''].filter(Boolean);
  shell('Review Details',
   (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') +
   (chips.length ? "<div class='note'>What I found:</div><div class='sn-read'>" + chips.map(x => "<span>" + esc(x) + "</span>").join('') + "</div>" : '') +
@@ -208,7 +221,8 @@ function showIdentifiedResult() {
    "<label>Name<input id='snEditName' value='" + esc(r.name || '') + "'></label>" +
    "<label>Number<input id='snEditNum' value='" + esc(r.number || '') + "'></label>" +
    "<label>Series<input id='snEditSeries' value='" + esc(r.series || '') + "'></label>" +
-   "<label>Variant / Notes<input id='snEditNotes' value='" + esc([r.variant].concat(r.stickers || []).filter(Boolean).join(' \u00b7 ')) + "'></label>" +
+   "<label>Type<input id='snEditType' value='" + esc(r.type || 'COMMON') + "'></label>" +
+   "<label>Notes<input id='snEditNotes' value='" + esc(r.notes || '') + "'></label>" +
   "</div>" +
   "<div class='sn-foot'>" +
    "<button class='btn full' type='button' data-act='editorFind'>Find Photos Online</button>" +
@@ -228,7 +242,7 @@ async function toData(u) {
  } catch (e) { return u; }
 }
 
-async function saveImportedPop(name, num, series, notes, photoList) {
+async function saveImportedPop(name, num, series, type, notes, photoList) {
  working('Saving Pop\u2026');
  const list = (photoList || []).slice(0, 4);
  const conv = [];
@@ -238,6 +252,7 @@ async function saveImportedPop(name, num, series, notes, photoList) {
   number: String(num || '').replace(/\D/g, ''),
   collection: series || '',
   theme: guessTheme(series + ' ' + name),
+  type: String(type || 'COMMON').toUpperCase(),
   notes: notes || '',
   status: S.want ? 'want' : 'own'
  });
@@ -276,7 +291,7 @@ function manual() {
 
 function readEdits() {
  const v = id => ((g(id) || {}).value || '').trim();
- return { name: v('snEditName'), number: v('snEditNum'), series: v('snEditSeries'), notes: v('snEditNotes') };
+ return { name: v('snEditName'), number: v('snEditNum'), series: v('snEditSeries'), type: v('snEditType'), notes: v('snEditNotes') };
 }
 
 function onClick(e) {
@@ -309,14 +324,14 @@ function onClick(e) {
    const q = g('snQ');
    runSearch(q ? q.value : '');
   } else if (k === 'editorFind') {
-   const ed = g('snEditName') ? readEdits() : { name: S.read.name, number: S.read.number, series: S.read.series, notes: S.read.upc ? 'UPC: ' + S.read.upc : '' };
+   const ed = g('snEditName') ? readEdits() : { name: S.read.name, number: S.read.number, series: S.read.series, type: S.read.type, notes: S.read.upc ? 'UPC: ' + S.read.upc : '' };
    openInEditor(ed, true);
   } else if (k === 'saveBarcode') {
    const r = S.read || {};
-   saveImportedPop(r.name, r.number, r.series, r.upc ? 'UPC: ' + r.upc : '', pickedImgs());
+   saveImportedPop(r.name, r.number, r.series, r.type, r.upc ? 'UPC: ' + r.upc : '', pickedImgs());
   } else if (k === 'savePop') {
    const ed = readEdits();
-   saveImportedPop(ed.name || S.read.name, ed.number || S.read.number, ed.series || S.read.series, ed.notes, S.photo ? [S.photo] : []);
+   saveImportedPop(ed.name || S.read.name, ed.number || S.read.number, ed.series || S.read.series, ed.type || S.read.type, ed.notes, S.photo ? [S.photo] : []);
   }
  }
 }
