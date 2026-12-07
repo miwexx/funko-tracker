@@ -17,7 +17,6 @@ body{background:var(--bg)!important}
 .hm-stat{flex:1;background:rgba(0,0,0,.25);border-radius:14px;padding:9px 10px;min-width:0}
 .hm-stat b{display:block;font-size:16px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hm-stat span{font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mut)}
-.hm-stat b.pos{color:var(--ok)}.hm-stat b.neg{color:var(--bad)}
 .hm-sec{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:16px 4px 8px}
 .hm-act{display:flex;gap:8px}
 .hm-act button{flex:1;min-width:0;min-height:78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 2px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:#fff;font-weight:700;font-size:11px;line-height:1.15;text-align:center}
@@ -50,7 +49,7 @@ if(!bar)return;
 const home=document.createElement('section');
 home.id='home';
 home.innerHTML=`<div class='hm-hero'><div class='hm-lbl'>Total Value</div><div class='hm-big' id='hmTotal'>$0.00</div>
-<div class='hm-stats'><div class='hm-stat'><b id='hmOwned'>0</b><span>Owned</span></div><div class='hm-stat'><b id='hmWant'>0</b><span>Wishlist</span></div><div class='hm-stat'><b id='hmGain'>—</b><span>Gain / Loss</span></div></div></div>
+<div class='hm-stats'><div class='hm-stat'><b id='hmOwned'>0</b><span>Owned</span></div><div class='hm-stat'><b id='hmWant'>0</b><span>Wishlist</span></div></div></div>
 <div class='hm-sec'>My Collection</div>
 <div class='hm-act'>
 <button id='hmAdd' type='button'><i><b class='hm-plus'></b></i>Add New</button>
@@ -133,10 +132,6 @@ function update(){
  $$('hmTotal').textContent=money2(tv);
  $$('hmOwned').textContent=c.own;
  $$('hmWant').textContent=c.want;
- let gain=0,n=0;
- owned.forEach(i=>{const p=parseFloat(i.paid);if(!isNaN(p)&&i.paid!==''){gain+=val(i)-p;n++}});
- const g=$$('hmGain');g.className='';
- if(n){g.textContent=(gain>=0?'+':'-')+money2(Math.abs(gain));g.classList.add(gain>=0?'pos':'neg')}else g.textContent='—';
  $$('hmNOwn').textContent=c.own;
  $$('hmNWish').textContent=c.want;
  $$('hmNChk').textContent=c.chk;

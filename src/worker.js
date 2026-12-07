@@ -20,33 +20,7 @@ function safeUrl(s){
  }catch(e){return null}
 }
 
-// 1. FREE Barcode Lookup via UPCitemdb trial API (no card, no sign-up)
-async function lookupBarcode(upc){
- const clean=String(upc||'').replace(/\D/g,'');
- if(clean.length<8)return {error:'Barcode too short'};
- try{
-  const r=await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc='+clean,{
-   headers:{'user-agent':'FunkoTracker/1.0','accept':'application/json'},
-   signal:AbortSignal.timeout(10000)
-  });
-  if(!r.ok)return {error:'Barcode lookup answered '+r.status};
-  const d=await r.json();
-  const items=d.items||[];
-  if(!items.length)return {error:'No Pop found for barcode '+clean};
-  const it=items[0];
-  return {
-   upc:clean,
-   title:str(it.title),
-   brand:str(it.brand),
-   description:str(it.description),
-   images:(it.images||[]).slice(0,6)
-  };
- }catch(e){
-  return {error:'Barcode lookup failed: '+String((e&&e.message)||e)};
- }
-}
-
-// 2. FREE Box Image Reader via Gemini 3.5 Flash Lite (NO tools, 100% free tier allowed!)
+// 1. Box image reader via Gemini (free tier)
 async function identifyFree(env,dataUrl){
  if(!env.GEMINI_API_KEY)throw new Error('Gemini API key is not configured.');
  const m=/^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(String(dataUrl||''));
@@ -72,7 +46,7 @@ async function identifyFree(env,dataUrl){
  return read;
 }
 
-// 3. Google image results through Serper (10 results = 1 credit, key kept as a Worker secret)
+// 2. Google image results through Serper (10 results = 1 credit, key kept as a Worker secret)
 async function photoSearch(env,q){
  if(!env.SERPER_KEY)return {error:'Photo search key is not set yet. Add the secret SERPER_KEY in Cloudflare.'};
  q=str(q);
@@ -156,13 +130,9 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,v:6,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,v:7,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
-   if(p==='/api/barcode'){
-    const upc=url.searchParams.get('upc');
-    return J(await lookupBarcode(upc));
-   }
    if(p==='/api/photos'){
     return J(await photoSearch(env,url.searchParams.get('q')));
    }

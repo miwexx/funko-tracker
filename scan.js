@@ -1,6 +1,6 @@
 (() => {
 const g = id => document.getElementById(id);
-const S = { want: false, photo: null, read: {}, imgs: [], extra: [], found: [], full: {}, chosen: new Set(), from: 'review', pkErr: '', embed: false };
+const S = { want: false, photo: null, read: {}, extra: [], found: [], full: {}, chosen: new Set(), from: 'review', pkErr: '', embed: false };
 const st = document.createElement('style');
 st.textContent = `
 #scanDlg .sheet{display:flex;flex-direction:column;height:100%;overflow:hidden}
@@ -18,8 +18,8 @@ st.textContent = `
 .sn-read{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .sn-read span{background:rgba(255,255,255,.12);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
 .sn-imgs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px;margin:12px 0}
-.sn-img-pick,.sn-pk{width:100%;aspect-ratio:1;border-radius:12px;border:2px solid var(--line);background:#fff;object-fit:contain;cursor:pointer;padding:4px}
-.sn-img-pick.on,.sn-pk.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
+.sn-pk{width:100%;aspect-ratio:1;border-radius:12px;border:2px solid var(--line);background:#fff;object-fit:contain;cursor:pointer;padding:4px}
+.sn-pk.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
 .sn-th{width:100%;aspect-ratio:1;border-radius:12px;background:#fff;object-fit:contain;padding:4px}
 .sn-foot{flex:none;padding:10px 16px calc(env(safe-area-inset-bottom) + 10px);background:var(--bg);border-top:1px solid var(--line)}
 .sn-foot .btn.full{margin-top:0}
@@ -30,6 +30,28 @@ st.textContent = `
 document.head.appendChild(st);
 
 const readFile = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('could not read file')); r.readAsDataURL(f); });
+
+function shrink(src, max, q) {
+ return new Promise(ok => {
+  const im = new Image();
+  im.onload = () => {
+   try {
+    const k = Math.min(1, max / Math.max(im.width, im.height));
+    const w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, w, h);
+    x.drawImage(im, 0, 0, w, h);
+    ok(c.toDataURL('image/jpeg', q));
+   } catch (e) { ok(src); }
+  };
+  im.onerror = () => ok(src);
+  im.src = src;
+ });
+}
+
 const THEMES = [
  [/solo leveling|naruto|boruto|demon slayer|dragon ball|one piece|jujutsu|my hero|attack on titan|bleach|hunter x|chainsaw|spy x|sailor moon|anime|pokemon|sword art|tokyo ghoul|fullmetal|death note|haikyu|jojo|black clover|fairy tail/i, 'ANIME'],
  [/disney|pixar|mickey|frozen|lilo|toy story|moana|encanto|princess/i, 'DISNEY'],
@@ -49,7 +71,7 @@ function normalizeRead(r) {
  const vClean = variant.replace(/chase/ig, '').replace(/^[\s,()\-]+|[\s,()\-]+$/g, '');
  if (vClean && name.toLowerCase().indexOf(vClean.toLowerCase()) < 0) name += ' (' + vClean + ')';
  const notes = stk.filter(x => !/chase/i.test(x)).join(' \u00b7 ');
- return { name: name, number: String(r.number || '').replace(/\D/g, ''), series: String(r.series || '').trim(), type: chase ? 'CHASE' : 'COMMON', notes: notes, upc: r.upc };
+ return { name: name, number: String(r.number || '').replace(/\D/g, ''), series: String(r.series || '').trim(), type: chase ? 'CHASE' : 'COMMON', notes: notes };
 }
 
 function dlg() {
@@ -73,9 +95,9 @@ function shell(title, body, foot, backAct) {
 const seg = () => "<div class='sn-seg'><button type='button' data-w='0' class='" + (S.want ? '' : 'on') + "'>Add To Collection</button><button type='button' data-w='1' class='" + (S.want ? 'on' : '') + "'>Add To Wishlist</button></div>";
 
 function menu() {
- S.embed = false; S.photo = null; S.read = {}; S.imgs = []; S.extra = []; S.found = []; S.full = {}; S.chosen = new Set(); S.pkErr = '';
+ S.embed = false; S.photo = null; S.read = {}; S.extra = []; S.found = []; S.full = {}; S.chosen = new Set(); S.pkErr = '';
  shell('Add A Pop', seg() +
-  "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box or its barcode.</span></div></button>" +
+  "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box.</span></div></button>" +
   "<button class='sn-big' data-a='pick' type='button'><i>\ud83d\uddbc\ufe0f</i><div><b>Choose A Photo</b><span>Pick a picture from your photo library.</span></div></button>" +
   "<button class='sn-big' data-a='man' type='button'><i>\u270f\ufe0f</i><div><b>Add Manually</b><span>Fill in the details yourself.</span></div></button>" +
   "<input type='file' id='snCam' accept='image/*' capture='environment' hidden>" +
@@ -105,50 +127,16 @@ async function api(path, opt, ms) {
  } finally { clearTimeout(tm); }
 }
 
-async function scanBarcode(blob) {
- if ('BarcodeDetector' in window) {
-  try {
-   const det = new BarcodeDetector({ formats: ['upc_a', 'upc_e', 'ean_13'] });
-   const bmp = await createImageBitmap(blob);
-   const codes = await det.detect(bmp);
-   if (codes.length) return codes[0].rawValue;
-  } catch (e) {}
- }
- return null;
-}
-
 async function handleFile(f) {
  try {
-  working('Analyzing photo\u2026');
-  const barcode = await scanBarcode(f);
-  if (barcode) {
-   await handleUpc(barcode);
-   return;
-  }
+  working('Reading photo\u2026');
   const raw = await readFile(f);
   S.photo = await fitImage(raw, 1280);
   working('AI reading box front (character, number, stickers)\u2026');
   const res = await api('/api/identify', { method: 'POST', body: JSON.stringify({ image: S.photo }) }, 40000);
   S.read = normalizeRead(res.read);
+  S.extra = [];
   showIdentifiedResult('');
- } catch (e) { fail(e.message); }
-}
-
-async function handleUpc(upc) {
- working('Barcode detected! Looking up official details & photos\u2026');
- try {
-  const res = await api('/api/barcode?upc=' + encodeURIComponent(upc), null, 15000);
-  if (res.error) throw new Error(res.error);
-  const t = res.title || '';
-  const numM = /#?(\d{2,5})\b/.exec(t);
-  const num = numM ? numM[1] : '';
-  let name = t.replace(/Funko\s+POP!?\s*(Animation|Movies|Television|Heroes|Games|Disney)?\s*:?/i, '').trim();
-  if (num) name = name.replace(new RegExp('#?' + num), '').trim();
-  name = name.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
-
-  S.read = { name: name || t, number: num, series: res.brand || guessTheme(t), type: /chase/i.test(t) ? 'CHASE' : 'COMMON', notes: '', upc: upc };
-  S.imgs = res.images || [];
-  showBarcodeResult();
  } catch (e) { fail(e.message); }
 }
 
@@ -180,9 +168,9 @@ async function openPicker() {
   S.from = 'editor';
   f = S.read;
  } else {
-  S.from = g('snEditName') ? 'review' : 'barcode';
+  S.from = 'review';
   f = currentFields();
-  if (S.from === 'review') S.read = Object.assign({}, S.read, f);
+  S.read = Object.assign({}, S.read, f);
  }
  working('Searching for photos\u2026');
  S.chosen = new Set();
@@ -209,28 +197,6 @@ function showPicker() {
   S.found.map((u, i) => "<img class='sn-pk" + (S.chosen.has(i) ? ' on' : '') + "' data-pk='" + i + "' src='" + esc(u) + "' loading='lazy'>").join('') + "</div>" :
   "<div class='sn-err'>" + esc(S.pkErr || 'No photos found.') + "</div><div class='note'>You can open Google instead, then use Paste Photo.</div>";
  shell('Pick Photos', grid, pickerFoot(), 'pkBack');
-}
-
-function showBarcodeResult() {
- const r = S.read || {};
- const imgHtml = S.imgs.length ?
-  "<div class='note'>Found photos. Tap any to include:</div><div class='sn-imgs-grid'>" +
-  S.imgs.map((u, i) => "<img class='sn-img-pick on' data-img-idx='" + i + "' src='" + esc(u) + "'>").join('') + "</div>" :
-  "<div class='note'>No stock photos found for this barcode.</div>";
-
- shell('Barcode Found!',
-  seg() +
-  "<div class='card' style='margin-bottom:12px'>" +
-   "<b style='font-size:16px'>" + esc(r.name) + "</b>" +
-   "<div style='color:var(--mut);font-size:13px;margin-top:4px'>#" + esc(r.number) + " \u00b7 " + esc(r.series) + "</div>" +
-  "</div>" +
-  imgHtml,
-  "<button class='btn full' type='button' data-act='saveBarcode'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
-  "<div class='sn-row3'>" +
-   "<button class='btn sec' type='button' data-act='openPicker'>Find Online</button>" +
-   "<button class='btn sec' type='button' data-act='webFind'>Open Google</button>" +
-   "<button class='btn sec' type='button' data-a='menu'>Cancel</button>" +
-  "</div>");
 }
 
 function showIdentifiedResult(msg) {
@@ -264,10 +230,10 @@ async function fetchBig(u) {
  if (!r.ok) return null;
  const b = await r.blob();
  if (!/^image\//.test(b.type) || b.size < 4000) return null;
- return await fitImage(await readFile(b), 1000);
+ return await shrink(await readFile(b), 800, 0.72);
 }
 async function toData(u) {
- if (/^data:/.test(u)) return u;
+ if (/^data:/.test(u)) return await shrink(u, 800, 0.72);
  const full = S.full[u];
  if (full) { try { const d = await fetchBig(full); if (d) return d; } catch (e) {} }
  try { const d = await fetchBig(u); if (d) return d; } catch (e) {}
@@ -302,15 +268,6 @@ async function saveImportedPop(name, num, series, type, notes, photoList) {
  dlg().close();
 }
 
-function pickedImgs() {
- const out = [];
- dlg().querySelectorAll('.sn-img-pick.on').forEach(el => {
-  const idx = +el.dataset.imgIdx;
-  if (S.imgs[idx]) out.push(S.imgs[idx]);
- });
- return out;
-}
-
 function manual() {
  const w = S.want;
  dlg().close();
@@ -329,7 +286,7 @@ function readEdits() {
 function currentFields() {
  if (g('snEditName')) return readEdits();
  const r = S.read || {};
- return { name: r.name, number: r.number, series: r.series, type: r.type, notes: r.upc ? 'UPC: ' + r.upc : '' };
+ return { name: r.name, number: r.number, series: r.series, type: r.type, notes: r.notes };
 }
 
 // Photo grid for a Pop that is already open in the normal editor
@@ -396,7 +353,7 @@ function onClick(e) {
  if (w) {
   S.want = w.dataset.w === '1';
   dlg().querySelectorAll('.sn-seg button').forEach(b => b.classList.toggle('on', (b.dataset.w === '1') === S.want));
-  const sb = dlg().querySelector('[data-act="savePop"],[data-act="saveBarcode"]');
+  const sb = dlg().querySelector('[data-act="savePop"]');
   if (sb) sb.textContent = 'Add To ' + (S.want ? 'Wishlist' : 'Collection');
   return;
  }
@@ -408,11 +365,6 @@ function onClick(e) {
   pk.classList.toggle('on', S.chosen.has(i));
   const ub = g('pkUseBtn');
   if (ub) ub.textContent = 'Use Selected (' + S.chosen.size + ')';
-  return;
- }
- const imgPick = t.closest('.sn-img-pick');
- if (imgPick) {
-  imgPick.classList.toggle('on');
   return;
  }
  const a = t.closest('[data-a]');
@@ -428,25 +380,19 @@ function onClick(e) {
  if (act) {
   const k = act.dataset.act;
   if (k === 'webFind') {
-   openGoogle(S.from === 'review' && !g('snEditName') ? S.read : currentFields());
+   openGoogle(currentFields());
   } else if (k === 'openPicker') {
    openPicker();
   } else if (k === 'pkAgain') {
    openPicker();
   } else if (k === 'pkBack') {
    if (S.from === 'editor') dlg().close();
-   else if (S.from === 'review') showIdentifiedResult('');
-   else showBarcodeResult();
+   else showIdentifiedResult('');
   } else if (k === 'pkUse') {
    if (S.from === 'editor') { applyToEditor(); return; }
    const urls = Array.from(S.chosen).map(i => S.found[i]).filter(Boolean);
-   if (S.from === 'review') {
-    S.extra = urls;
-    showIdentifiedResult(urls.length ? urls.length + ' online photo' + (urls.length > 1 ? 's' : '') + ' selected. Your own photo will not be saved.' : '');
-   } else {
-    S.imgs = S.imgs.concat(urls.filter(u => S.imgs.indexOf(u) < 0));
-    showBarcodeResult();
-   }
+   S.extra = urls;
+   showIdentifiedResult(urls.length ? urls.length + ' online photo' + (urls.length > 1 ? 's' : '') + ' selected. Your own photo will not be saved.' : '');
   } else if (k === 'pastePhoto') {
    const ed = readEdits();
    S.read = Object.assign({}, S.read, ed);
@@ -457,9 +403,6 @@ function onClick(e) {
    }).catch(er => {
     showIdentifiedResult(er.message || 'Could not read the clipboard.');
    });
-  } else if (k === 'saveBarcode') {
-   const r = S.read || {};
-   saveImportedPop(r.name, r.number, r.series, r.type, r.upc ? 'UPC: ' + r.upc : '', pickedImgs());
   } else if (k === 'savePop') {
    const ed = readEdits();
    const pics = S.extra.length ? S.extra.slice() : (S.photo ? [S.photo] : []);
