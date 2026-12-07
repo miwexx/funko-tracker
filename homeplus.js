@@ -8,11 +8,12 @@ let vmode = LS('funko_view', 'list');
 let Q = '';
 const collapsed = new Set();
 let busy = false;
-const L = '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
 const st = document.createElement('style');
 st.textContent = `
-body{overflow-x:hidden}
+html,body{overflow-x:clip;max-width:100vw}
+body{touch-action:pan-y}
+.hm-rec,.hp-qv,.hp-chips{touch-action:pan-x pan-y}
 .filters{display:none!important}
 .gp-c,.qv-hide{display:none!important}
 #hpTop{position:sticky;top:env(safe-area-inset-top);z-index:30;background:var(--bg);padding:4px 0 6px;max-width:100%;overflow:hidden}
@@ -40,10 +41,7 @@ body{overflow-x:hidden}
 #list.grid .item .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #list.grid .item .chips{display:none}
 #list.grid .item .hm-why{display:none}
-#hpAz{position:fixed;right:max(2px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 150px);bottom:calc(env(safe-area-inset-bottom) + 28px);z-index:25;display:none;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 2px;border-radius:12px;background:rgba(10,8,40,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);touch-action:none;user-select:none;-webkit-user-select:none}
-#hpAz span{font-size:10px;line-height:1;font-weight:700;color:var(--ac);width:20px;text-align:center}
-#hpAz span.off{color:rgba(255,255,255,.22)}
-#hpBub{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:26;display:none;width:76px;height:76px;border-radius:20px;background:rgba(10,8,40,.85);border:1px solid var(--ac);color:var(--ac);font-size:40px;font-weight:800;align-items:center;justify-content:center}
+#hpUp{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom) + 22px);z-index:25;display:none;align-items:center;gap:6px;padding:12px 16px;border:0;border-radius:999px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;font-weight:800;font-size:14px;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 #fltDlg .pad{padding-bottom:30px}
 #fltDlg label select{margin-top:6px}
 `;
@@ -81,19 +79,25 @@ fld('Group List', gsel);
 const act = home && home.querySelector('.hm-act');
 if (act) act.insertAdjacentHTML('afterend', `<div class='hm-sec' id='hpQvSec'>Quick Views</div><div class='hp-qv' id='hpQv'><button type='button' data-q='nophoto'>No Photo<small>0</small></button><button type='button' data-q='chase'>Chase<small>0</small></button><button type='button' data-q='top5'>Top 5 Value<small>5</small></button></div>`);
 
-const az = document.createElement('div');
-az.id = 'hpAz';
-az.innerHTML = L.map(c => `<span data-l='${c}'>${c}</span>`).join('');
-document.body.appendChild(az);
-const bub = document.createElement('div');
-bub.id = 'hpBub';
-document.body.appendChild(bub);
+const up = document.createElement('button');
+up.id = 'hpUp';
+up.type = 'button';
+up.innerHTML = '\u2191 Top';
+document.body.appendChild(up);
 
 const barOn = () => bar.style.display !== 'none';
 const owned = () => items.filter(i => i.status !== 'want');
 const vis = el => el.style.display !== 'none' && !el.classList.contains('qv-hide');
-const letterOf = s => { const c = String(s || '').trim().charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
 const noGroup = k => /^No (Collection|Theme)$/.test(k);
+
+function upVis() {
+ up.style.display = window.scrollY > 600 && !document.querySelector('dialog[open]') ? 'flex' : 'none';
+}
+window.addEventListener('scroll', () => {
+ if (window.scrollX) window.scrollTo(0, window.scrollY);
+ upVis();
+}, { passive: true });
+up.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 
 function setView() {
  list.classList.toggle('grid', vmode === 'grid');
@@ -124,32 +128,6 @@ function buildQV() {
  });
 }
 
-let idx = new Map(), azOk = false;
-function azVis() {
- const r = list.getBoundingClientRect();
- const near = r.top < window.innerHeight * 0.55 && r.bottom > window.innerHeight * 0.3;
- az.style.display = (azOk && near) ? 'flex' : 'none';
-}
-function buildIndex() {
- idx = new Map();
- const hs = Array.from(list.querySelectorAll(':scope > .gp-h')).filter(h => !h.classList.contains('hide'));
- if (hs.length) {
-  hs.forEach(h => { const l = noGroup(h.dataset.k) ? '#' : letterOf(h.dataset.k); if (!idx.has(l)) idx.set(l, h); });
- } else {
-  list.querySelectorAll(':scope > .item').forEach(el => {
-   if (!vis(el)) return;
-   const t = el.querySelector('.t');
-   const l = letterOf(t ? t.textContent : '');
-   if (!idx.has(l)) idx.set(l, el);
-  });
- }
- const n = list.querySelectorAll(':scope > .item').length;
- azOk = barOn() && n >= 25 && list.style.display !== 'none' && idx.size > 1;
- az.querySelectorAll('span').forEach(s => s.classList.toggle('off', !idx.has(s.dataset.l)));
- azVis();
-}
-window.addEventListener('scroll', azVis, { passive: true });
-
 function updateBadge() {
  const n = [F.theme, F.collection, F.type].filter(Boolean).length;
  const b = g('hpBd');
@@ -171,9 +149,9 @@ function post() {
   h.classList.toggle('hide', n === 0);
  });
  buildQV();
- buildIndex();
  updateBadge();
  syncTop();
+ upVis();
 }
 
 function rebuild() {
@@ -182,6 +160,15 @@ function rebuild() {
  try {
   list.querySelectorAll(':scope > .gp-h').forEach(h => h.remove());
   const els = Array.from(list.querySelectorAll(':scope > .item'));
+  els.forEach(el => {
+   const s = el.querySelector('.s');
+   if (s && !s.dataset.n) {
+    const m = s.textContent.match(/^#\S+/);
+    s.textContent = m ? m[0] : '';
+    s.dataset.n = '1';
+    s.style.display = s.textContent ? '' : 'none';
+   }
+  });
   if (group !== 'none' && els.length) {
    const map = new Map(items.map(i => [i.id, i]));
    const groups = new Map();
@@ -221,12 +208,11 @@ function rebuild() {
 let t = 0;
 const sched = () => { if (busy) return; cancelAnimationFrame(t); t = requestAnimationFrame(rebuild); };
 new MutationObserver(sched).observe(list, { childList: true });
-new MutationObserver(() => { syncTop(); buildIndex(); }).observe(bar, { attributes: true, attributeFilter: ['style'] });
+new MutationObserver(() => { syncTop(); }).observe(bar, { attributes: true, attributeFilter: ['style'] });
 
-function offset() { return (top.offsetHeight || 60) + 56; }
 function scrollToEl(el) {
  if (!el) return;
- window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - offset());
+ window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - ((top.offsetHeight || 60) + 56));
 }
 
 list.addEventListener('click', e => {
@@ -254,7 +240,6 @@ g('hpView').addEventListener('click', () => {
  vmode = vmode === 'grid' ? 'list' : 'grid';
  localStorage.setItem('funko_view', vmode);
  setView();
- requestAnimationFrame(buildIndex);
 });
 g('hpClear').addEventListener('click', () => {
  F.theme = ''; F.collection = ''; F.type = '';
@@ -269,49 +254,7 @@ gsel.addEventListener('change', () => {
  render();
 });
 dlg.addEventListener('change', () => setTimeout(() => { updateBadge(); }, 0));
-
-let azOn = false, want = null, curL = null, timer = 0;
-function wantFrom(y) {
- const r = az.getBoundingClientRect();
- const i = Math.max(0, Math.min(L.length - 1, Math.floor((y - r.top) / Math.max(1, r.height) * L.length)));
- want = L[i];
-}
-function step() {
- if (!azOn || want == null) return;
- const pl = L.filter(l => idx.has(l));
- if (!pl.length) return;
- let wi = pl.findIndex(l => L.indexOf(l) >= L.indexOf(want));
- if (wi < 0) wi = pl.length - 1;
- let ci = curL == null ? -1 : pl.indexOf(curL);
- if (ci < 0) ci = wi;
- else if (ci < wi) ci++;
- else if (ci > wi) ci--;
- else return;
- curL = pl[ci];
- bub.textContent = curL;
- bub.style.display = 'flex';
- scrollToEl(idx.get(curL));
-}
-az.addEventListener('touchstart', e => {
- e.preventDefault();
- azOn = true; curL = null;
- wantFrom(e.touches[0].clientY);
- step();
- clearInterval(timer);
- timer = setInterval(step, 140);
-}, { passive: false });
-az.addEventListener('touchmove', e => {
- if (!azOn) return;
- e.preventDefault();
- wantFrom(e.touches[0].clientY);
-}, { passive: false });
-const azEnd = () => {
- azOn = false;
- clearInterval(timer);
- setTimeout(() => { if (!azOn) bub.style.display = 'none'; }, 400);
-};
-az.addEventListener('touchend', azEnd);
-az.addEventListener('touchcancel', azEnd);
+document.addEventListener('close', () => setTimeout(upVis, 50), true);
 
 setView();
 setTimeout(() => { rebuild(); }, 350);
