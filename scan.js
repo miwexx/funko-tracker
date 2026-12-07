@@ -1,6 +1,6 @@
 (() => {
 const g = id => document.getElementById(id);
-const S = { want: false, photo: null, read: {}, imgs: [], extra: [], found: [], chosen: new Set(), from: 'review', pkErr: '' };
+const S = { want: false, photo: null, read: {}, imgs: [], extra: [], found: [], full: {}, chosen: new Set(), from: 'review', pkErr: '', embed: false };
 const st = document.createElement('style');
 st.textContent = `
 #scanDlg .sheet{display:flex;flex-direction:column;height:100%;overflow:hidden}
@@ -57,7 +57,10 @@ function dlg() {
  d = document.createElement('dialog');
  d.id = 'scanDlg';
  document.body.appendChild(d);
- d.addEventListener('close', () => { if (typeof pushed !== 'undefined' && pushed) { pushed = false; history.back(); } });
+ d.addEventListener('close', () => {
+  if (S.embed) { S.embed = false; return; }
+  if (typeof pushed !== 'undefined' && pushed) { pushed = false; history.back(); }
+ });
  d.addEventListener('click', onClick);
  d.addEventListener('change', onChange);
  return d;
@@ -69,7 +72,7 @@ function shell(title, body, foot, backAct) {
 const seg = () => "<div class='sn-seg'><button type='button' data-w='0' class='" + (S.want ? '' : 'on') + "'>Add To Collection</button><button type='button' data-w='1' class='" + (S.want ? 'on' : '') + "'>Add To Wishlist</button></div>";
 
 function menu() {
- S.photo = null; S.read = {}; S.imgs = []; S.extra = []; S.found = []; S.chosen = new Set(); S.pkErr = '';
+ S.embed = false; S.photo = null; S.read = {}; S.imgs = []; S.extra = []; S.found = []; S.full = {}; S.chosen = new Set(); S.pkErr = '';
  shell('Add A Pop', seg() +
   "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box or its barcode.</span></div></button>" +
   "<button class='sn-big' data-a='pick' type='button'><i>\ud83d\uddbc\ufe0f</i><div><b>Choose A Photo</b><span>Pick a picture from your photo library.</span></div></button>" +
@@ -161,15 +164,23 @@ function openGoogle(f) {
 async function searchImages(f) {
  const d = await api('/api/photos?q=' + encodeURIComponent(searchQuery(f)), null, 20000);
  if (d.error) throw new Error(d.error);
- const out = (d.images || []).map(x => x.thumb).filter(Boolean);
- if (!out.length) throw new Error('No photos found for that search.');
- return out;
+ const list = (d.images || []).filter(x => x && x.thumb);
+ if (!list.length) throw new Error('No photos found for that search.');
+ S.full = {};
+ list.forEach(x => { if (x.full) S.full[x.thumb] = x.full; });
+ return list.map(x => x.thumb);
 }
 
 async function openPicker() {
- S.from = g('snEditName') ? 'review' : 'barcode';
- const f = currentFields();
- if (S.from === 'review') S.read = Object.assign({}, S.read, f);
+ let f;
+ if (S.embed) {
+  S.from = 'editor';
+  f = S.read;
+ } else {
+  S.from = g('snEditName') ? 'review' : 'barcode';
+  f = currentFields();
+  if (S.from === 'review') S.read = Object.assign({}, S.read, f);
+ }
  working('Searching for photos\u2026');
  S.chosen = new Set();
  S.pkErr = '';
@@ -189,8 +200,9 @@ function pickerFoot() {
 
 function showPicker() {
  const f = S.read || {};
+ const hint = S.from === 'editor' ? 'Tap the photo you want to use.' : 'Tap up to 4 photos to attach to this Pop.';
  const grid = S.found.length ?
-  "<div class='note'>Results for: " + esc(searchQuery(f)) + "</div><div class='note'>Tap up to 4 photos to attach to this Pop.</div><div class='sn-imgs-grid'>" +
+  "<div class='note'>Results for: " + esc(searchQuery(f)) + "</div><div class='note'>" + hint + "</div><div class='sn-imgs-grid'>" +
   S.found.map((u, i) => "<img class='sn-pk" + (S.chosen.has(i) ? ' on' : '') + "' data-pk='" + i + "' src='" + esc(u) + "' loading='lazy'>").join('') + "</div>" :
   "<div class='sn-err'>" + esc(S.pkErr || 'No photos found.') + "</div><div class='note'>You can open Google instead, then use Paste Photo.</div>";
  shell('Pick Photos', grid, pickerFoot(), 'pkBack');
@@ -243,15 +255,19 @@ function showIdentifiedResult(msg) {
   "</div>");
 }
 
+async function fetchBig(u) {
+ const r = await fetch('/api/img?u=' + encodeURIComponent(u));
+ if (!r.ok) return null;
+ const b = await r.blob();
+ if (!/^image\//.test(b.type) || b.size < 4000) return null;
+ return await fitImage(await readFile(b), 1000);
+}
 async function toData(u) {
  if (/^data:/.test(u)) return u;
- try {
-  const r = await fetch('/api/img?u=' + encodeURIComponent(u));
-  if (!r.ok) return u;
-  const b = await r.blob();
-  const d = await readFile(b);
-  return await fitImage(d, 1000);
- } catch (e) { return u; }
+ const full = S.full[u];
+ if (full) { try { const d = await fetchBig(full); if (d) return d; } catch (e) {} }
+ try { const d = await fetchBig(u); if (d) return d; } catch (e) {}
+ return u;
 }
 
 async function saveImportedPop(name, num, series, type, notes, photoList) {
@@ -312,6 +328,51 @@ function currentFields() {
  return { name: r.name, number: r.number, series: r.series, type: r.type, notes: r.upc ? 'UPC: ' + r.upc : '' };
 }
 
+// Photo grid for a Pop that is already open in the normal editor
+function editorFind() {
+ const v = id => ((g(id) || {}).value || '').trim();
+ const f = { name: v('f_name'), number: v('f_number'), series: v('f_collection'), type: v('f_type'), notes: v('f_notes') };
+ const m = g('pmsg');
+ if (!f.name) { if (m) m.textContent = 'Type the Pop name first.'; return; }
+ S.embed = true;
+ S.from = 'editor';
+ S.read = f;
+ S.photo = null;
+ const d = dlg();
+ if (!d.open) d.showModal();
+ openPicker();
+}
+async function applyToEditor() {
+ const i = Array.from(S.chosen)[0];
+ if (i == null) return;
+ const u = S.found[i];
+ working('Downloading photo\u2026');
+ const data = await toData(u);
+ const ph = g('ph'), msg = g('pmsg');
+ dlg().close();
+ if (!/^data:/.test(data) || !ph) {
+  if (msg) msg.textContent = 'Could not download that photo. Try another one.';
+  return;
+ }
+ try {
+  const blob = await (await fetch(data)).blob();
+  const file = new File([blob], 'photo.' + (blob.type === 'image/png' ? 'png' : 'jpg'), { type: blob.type });
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  ph.files = dt.files;
+  ph.dispatchEvent(new Event('change', { bubbles: true }));
+ } catch (e) {
+  if (msg) msg.textContent = 'Could not attach that photo.';
+ }
+}
+document.addEventListener('click', e => {
+ const b = e.target && e.target.closest ? e.target.closest('#findImg') : null;
+ if (!b) return;
+ e.preventDefault();
+ e.stopImmediatePropagation();
+ editorFind();
+}, true);
+
 function onClick(e) {
  const t = e.target;
  const w = t.closest('[data-w]');
@@ -325,9 +386,14 @@ function onClick(e) {
  const pk = t.closest('.sn-pk');
  if (pk) {
   const i = +pk.dataset.pk;
-  if (S.chosen.has(i)) S.chosen.delete(i);
-  else if (S.chosen.size < 4) S.chosen.add(i);
-  pk.classList.toggle('on', S.chosen.has(i));
+  if (S.from === 'editor') {
+   S.chosen = new Set([i]);
+   dlg().querySelectorAll('.sn-pk').forEach(el => el.classList.toggle('on', +el.dataset.pk === i));
+  } else {
+   if (S.chosen.has(i)) S.chosen.delete(i);
+   else if (S.chosen.size < 4) S.chosen.add(i);
+   pk.classList.toggle('on', S.chosen.has(i));
+  }
   const ub = g('pkUseBtn');
   if (ub) ub.textContent = 'Use Selected (' + S.chosen.size + ')';
   return;
@@ -356,8 +422,11 @@ function onClick(e) {
   } else if (k === 'pkAgain') {
    openPicker();
   } else if (k === 'pkBack') {
-   if (S.from === 'review') showIdentifiedResult(''); else showBarcodeResult();
+   if (S.from === 'editor') dlg().close();
+   else if (S.from === 'review') showIdentifiedResult('');
+   else showBarcodeResult();
   } else if (k === 'pkUse') {
+   if (S.from === 'editor') { applyToEditor(); return; }
    const urls = Array.from(S.chosen).sort((x, y) => x - y).map(i => S.found[i]).filter(Boolean);
    if (S.from === 'review') {
     S.extra = urls;

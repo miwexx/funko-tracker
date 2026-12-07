@@ -72,7 +72,7 @@ async function identifyFree(env,dataUrl){
  return read;
 }
 
-// 3. Google image results through Serper (free 2,500 queries, key kept as a Worker secret)
+// 3. Google image results through Serper (10 results = 1 credit, key kept as a Worker secret)
 async function photoSearch(env,q){
  if(!env.SERPER_KEY)return {error:'Photo search key is not set yet. Add the secret SERPER_KEY in Cloudflare.'};
  q=str(q);
@@ -81,12 +81,12 @@ async function photoSearch(env,q){
   const r=await fetch('https://google.serper.dev/images',{
    method:'POST',
    headers:{'X-API-KEY':env.SERPER_KEY,'content-type':'application/json'},
-   body:JSON.stringify({q:q,num:20,gl:'us',hl:'en'}),
+   body:JSON.stringify({q:q,num:10,gl:'us',hl:'en'}),
    signal:AbortSignal.timeout(12000)
   });
   if(!r.ok){const t=await r.text();return {error:'Photo search answered '+r.status+': '+t.replace(/\s+/g,' ').slice(0,120)}}
   const d=await r.json();
-  const images=(d.images||[]).slice(0,24).map(x=>({thumb:x.thumbnailUrl||x.imageUrl||'',full:x.imageUrl||'',title:str(x.title)})).filter(x=>x.thumb);
+  const images=(d.images||[]).slice(0,10).map(x=>({thumb:x.thumbnailUrl||x.imageUrl||'',full:x.imageUrl||'',title:str(x.title)})).filter(x=>x.thumb);
   return {images:images};
  }catch(e){
   return {error:'Photo search failed: '+String((e&&e.message)||e)};
@@ -156,7 +156,7 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,v:5,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,v:6,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/barcode'){
