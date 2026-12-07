@@ -18,9 +18,6 @@ st.textContent = `
 .sn-img-pick.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
 .sn-foot{position:sticky;bottom:0;padding:12px 0 4px;background:linear-gradient(rgba(18,18,42,0),var(--bg) 40%)}
 .sn-err{color:#ff9a9a;font-size:14px;margin:12px 0}
-.sn-q{display:flex;gap:8px;margin:10px 0}
-.sn-q input{flex:1;min-width:0}
-.sn-q .btn{flex:none}
 `;
 document.head.appendChild(st);
 
@@ -66,20 +63,13 @@ const seg = () => "<div class='sn-seg'><button type='button' data-w='0' class='"
 function menu() {
  S.photo = null; S.read = {}; S.imgs = [];
  shell('Add A Pop', seg() +
-  "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box and I will find the exact Pop.</span></div></button>" +
+  "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box or its barcode.</span></div></button>" +
   "<button class='sn-big' data-a='pick' type='button'><i>\ud83d\uddbc\ufe0f</i><div><b>Choose A Photo</b><span>Pick a picture from your photo library.</span></div></button>" +
-  "<button class='sn-big' data-a='find' type='button'><i>\ud83d\udd0e</i><div><b>Search By Name Or Number</b><span>Type what you know or enter barcode.</span></div></button>" +
   "<button class='sn-big' data-a='man' type='button'><i>\u270f\ufe0f</i><div><b>Add Manually</b><span>Fill in the details yourself.</span></div></button>" +
   "<input type='file' id='snCam' accept='image/*' capture='environment' hidden>" +
   "<input type='file' id='snPick' accept='image/*' hidden>");
 }
 
-function searchForm(msg) {
- shell('Search', seg() +
-  "<div class='sn-q'><input id='snQ' placeholder='Enter name, #number, or 12-digit barcode' autocomplete='off'><button class='btn' type='button' data-act='search'>Search</button></div>" +
-  (msg ? "<div class='sn-err'>" + esc(msg) + "</div>" : "") +
-  "<button class='btn sec full' type='button' data-a='menu'>Back To Options</button>");
-}
 function working(msg) {
  shell('Working', (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') + "<div class='note' style='text-align:center;font-size:14px'>" + esc(msg) + "</div>");
 }
@@ -127,7 +117,7 @@ async function handleFile(f) {
   working('AI reading box front (character, number, stickers)\u2026');
   const res = await api('/api/identify', { method: 'POST', body: JSON.stringify({ image: S.photo }) }, 40000);
   S.read = normalizeRead(res.read);
-  showIdentifiedResult();
+  showIdentifiedResult('');
  } catch (e) { fail(e.message); }
 }
 
@@ -149,6 +139,14 @@ async function handleUpc(upc) {
  } catch (e) { fail(e.message); }
 }
 
+function searchUrl(f) {
+ const q = ['funko pop', f.name, f.number ? '#' + f.number : '', f.series].filter(Boolean).join(' ');
+ return 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q);
+}
+function openSearch(f) {
+ window.open(searchUrl(f), '_blank');
+}
+
 function showBarcodeResult() {
  const r = S.read || {};
  const imgHtml = S.imgs.length ?
@@ -165,56 +163,17 @@ function showBarcodeResult() {
   imgHtml +
   "<div class='sn-foot'>" +
    "<button class='btn full' type='button' data-act='saveBarcode'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
-   "<button class='btn sec full' type='button' data-act='editorFind'>Find Photos Online Instead</button>" +
+   "<button class='btn sec full' type='button' data-act='webFind'>Find Photos Online</button>" +
    "<button class='btn sec full' type='button' data-a='menu'>Cancel</button>" +
   "</div>");
 }
 
-function openInEditor(f, autoFind) {
- const w = S.want, photo = S.photo || '';
- const it = Object.assign(blank(), {
-  name: f.name || '',
-  number: String(f.number || '').replace(/\D/g, ''),
-  collection: f.series || '',
-  theme: guessTheme((f.series || '') + ' ' + (f.name || '')),
-  type: String(f.type || 'COMMON').toUpperCase(),
-  notes: f.notes || '',
-  status: w ? 'want' : 'own'
- });
- if (photo) it.photo = photo;
- dlg().close();
- setTimeout(() => {
-  openEditor(it, true);
-  openSheet(g('dlg'));
-  setTimeout(() => {
-   const s = g('x_status');
-   if (s) s.value = w ? 'want' : 'own';
-   if (autoFind) { const b = g('findImg'); if (b) b.click(); }
-  }, 350);
- }, 250);
-}
-
-async function runSearch(q) {
- q = String(q || '').trim();
- if (!q) { searchForm('Type a name, number, or barcode.'); return; }
- if (/^\d{10,14}$/.test(q)) {
-  await handleUpc(q);
-  return;
- }
- S.photo = null;
- const numM = /#?(\d{2,5})\b/.exec(q);
- const num = numM ? numM[1] : '';
- let name = q;
- if (num) name = name.replace(new RegExp('#?' + num), '').trim();
- name = name.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
- openInEditor({ name: name || q, number: num, series: '', type: /chase/i.test(q) ? 'CHASE' : 'COMMON', notes: '' }, true);
-}
-
-function showIdentifiedResult() {
+function showIdentifiedResult(msg) {
  const r = S.read || {};
  const chips = [r.name, r.number ? ('#' + r.number) : '', r.series, r.type === 'CHASE' ? 'Chase' : ''].filter(Boolean);
  shell('Review Details',
   (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') +
+  (msg ? "<div class='note' style='margin-bottom:8px'>" + esc(msg) + "</div>" : '') +
   (chips.length ? "<div class='note'>What I found:</div><div class='sn-read'>" + chips.map(x => "<span>" + esc(x) + "</span>").join('') + "</div>" : '') +
   seg() +
   "<div class='card' style='margin:12px 0'>" +
@@ -225,8 +184,9 @@ function showIdentifiedResult() {
    "<label>Notes<input id='snEditNotes' value='" + esc(r.notes || '') + "'></label>" +
   "</div>" +
   "<div class='sn-foot'>" +
-   "<button class='btn full' type='button' data-act='editorFind'>Find Photos Online</button>" +
-   "<button class='btn sec full' type='button' data-act='savePop'>Add To " + (S.want ? 'Wishlist' : 'Collection') + " As Is</button>" +
+   "<button class='btn full' type='button' data-act='savePop'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
+   "<button class='btn sec full' type='button' data-act='webFind'>Find Photos Online</button>" +
+   "<button class='btn sec full' type='button' data-act='pastePhoto'>Paste Copied Photo</button>" +
    "<button class='btn sec full' type='button' data-a='menu'>Cancel</button>" +
   "</div>");
 }
@@ -294,6 +254,12 @@ function readEdits() {
  return { name: v('snEditName'), number: v('snEditNum'), series: v('snEditSeries'), type: v('snEditType'), notes: v('snEditNotes') };
 }
 
+function currentFields() {
+ if (g('snEditName')) return readEdits();
+ const r = S.read || {};
+ return { name: r.name, number: r.number, series: r.series, type: r.type, notes: r.upc ? 'UPC: ' + r.upc : '' };
+}
+
 function onClick(e) {
  const t = e.target;
  const w = t.closest('[data-w]');
@@ -312,7 +278,6 @@ function onClick(e) {
   const k = a.dataset.a;
   if (k === 'cam') { const f = g('snCam'); if (f) f.click(); }
   else if (k === 'pick') { const f = g('snPick'); if (f) f.click(); }
-  else if (k === 'find') searchForm('');
   else if (k === 'man') manual();
   else if (k === 'menu') menu();
   return;
@@ -320,12 +285,17 @@ function onClick(e) {
  const act = t.closest('[data-act]');
  if (act) {
   const k = act.dataset.act;
-  if (k === 'search') {
-   const q = g('snQ');
-   runSearch(q ? q.value : '');
-  } else if (k === 'editorFind') {
-   const ed = g('snEditName') ? readEdits() : { name: S.read.name, number: S.read.number, series: S.read.series, type: S.read.type, notes: S.read.upc ? 'UPC: ' + S.read.upc : '' };
-   openInEditor(ed, true);
+  if (k === 'webFind') {
+   openSearch(currentFields());
+  } else if (k === 'pastePhoto') {
+   const ed = readEdits();
+   S.read = Object.assign({}, S.read, ed);
+   clipImage().then(img => {
+    S.photo = img;
+    showIdentifiedResult('Photo attached. Check the details, then add the Pop.');
+   }).catch(er => {
+    showIdentifiedResult(er.message || 'Could not read the clipboard.');
+   });
   } else if (k === 'saveBarcode') {
    const r = S.read || {};
    saveImportedPop(r.name, r.number, r.series, r.type, r.upc ? 'UPC: ' + r.upc : '', pickedImgs());
