@@ -487,3 +487,55 @@ const a = g('hmAdd'), b = g('hmWAdd');
 if (a) a.onclick = () => openAdd(false);
 if (b) b.onclick = () => openAdd(true);
 })();
+
+// One swipe-back gesture: block iOS's own edge swipe, drag the sheet, and only go back after a long drag
+(() => {
+ try { openSheet = function (d) { if (d.open) return; d.showModal(); }; } catch (e) {}
+ let tr = null, sx = 0, sy = 0, dx = 0, t0 = 0, lock = '';
+ const topDlg = () => {
+  const l = document.querySelectorAll('dialog[open]:not(#login)');
+  return l.length ? l[l.length - 1] : null;
+ };
+ document.addEventListener('touchstart', e => {
+  tr = null;
+  if (e.touches.length !== 1) return;
+  const d = topDlg();
+  if (!d) return;
+  const t = e.touches[0];
+  if (t.clientX > 28) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  tr = d; sx = t.clientX; sy = t.clientY; dx = 0; t0 = Date.now(); lock = '';
+  d.style.transition = 'none';
+ }, { capture: true, passive: false });
+ document.addEventListener('touchmove', e => {
+  if (!tr) return;
+  const t = e.touches[0];
+  dx = t.clientX - sx;
+  const dy = t.clientY - sy;
+  if (!lock && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+  if (lock === 'x') {
+   e.preventDefault();
+   tr.style.transform = 'translateX(' + Math.max(0, dx) + 'px)';
+   tr.style.boxShadow = '-10px 0 30px rgba(0,0,0,.45)';
+  }
+ }, { capture: true, passive: false });
+ const end = () => {
+  if (!tr) return;
+  const d = tr;
+  tr = null;
+  const w = window.innerWidth || 390;
+  const v = dx / Math.max(1, Date.now() - t0);
+  const go = lock === 'x' && (dx > w * 0.45 || (v > 0.6 && dx > w * 0.25));
+  d.style.transition = 'transform .2s ease-out';
+  if (go) {
+   d.style.transform = 'translateX(100%)';
+   setTimeout(() => { d.close(); d.style.transform = ''; d.style.transition = ''; d.style.boxShadow = ''; }, 200);
+  } else {
+   d.style.transform = '';
+   setTimeout(() => { d.style.transition = ''; d.style.boxShadow = ''; }, 220);
+  }
+ };
+ document.addEventListener('touchend', end, { capture: true });
+ document.addEventListener('touchcancel', end, { capture: true });
+})();
