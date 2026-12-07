@@ -2,6 +2,7 @@
 const g = id => document.getElementById(id);
 const st = document.createElement('style');
 st.textContent = `
+.item{background:var(--card);border:1px solid var(--line);box-shadow:none}
 .nv-b{position:absolute;top:calc(env(safe-area-inset-top) + 210px);z-index:20;width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,183,3,.5);background:rgba(10,8,40,.72);color:var(--ac);font-size:28px;line-height:1;padding:0 0 3px;display:flex;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:opacity .15s}
 .nv-b[hidden]{display:none}
 .nv-b:disabled{opacity:.25}
