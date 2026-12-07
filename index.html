@@ -5,7 +5,7 @@
 <meta name='theme-color' content='#12122a'>
 <meta name='apple-mobile-web-app-capable' content='yes'>
 <meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'>
-<meta name='apple-mobile-web-app-title' content='Funko'>
+<meta name='apple-mobile-web-app-title' content='Vitrine'>
 <link rel='manifest' href='manifest.webmanifest'>
 <link rel='apple-touch-icon' href='icon.svg'>
 <link rel='stylesheet' href='style.css'>
@@ -31,9 +31,9 @@ input,textarea{font-size:16px}
 .lg-msg{min-height:18px;margin-top:4px;font-size:13px;color:#ff9a9a;text-align:center}
 .lg-msg.ok{color:var(--ok)}
 </style>
-<title>Funko Tracker</title>
+<title>Vitrine</title>
 </head><body>
-<header class='top'><div><h1>Funko Tracker</h1><div class='sub' id='sub'>Your collection</div></div><div class='hb'><button id='infoBtn' class='icon' aria-label='Summary'>📊</button><button id='gear' class='icon' aria-label='Settings'>⚙︎</button></div></header>
+<header class='top'><div><h1>Vitrine</h1><div class='sub' id='sub'>Your Pop Collection</div></div><div class='hb'><button id='infoBtn' class='icon' aria-label='Summary'>📊</button><button id='gear' class='icon' aria-label='Settings'>⚙︎</button></div></header>
 <section id='stats'></section>
 <div class='bar'><input id='q' placeholder='Search name, number, notes'><select id='sort'><option value='name'>Name</option><option value='value'>Value (high)</option><option value='number'>Number</option><option value='added'>Newest</option><option value='review'>Needs check</option></select></div>
 <div class='filters'><select id='fTheme'></select><select id='fColl'></select><select id='fType'></select></div>
@@ -51,7 +51,7 @@ input,textarea{font-size:16px}
 <div class='card'><b>Export and backup</b><div class='row'><button type='button' class='btn sec' id='expCsv'>Export CSV</button><button type='button' class='btn sec' id='export'>Backup JSON</button></div><div class='row'><button type='button' class='btn sec' id='import'>Restore JSON</button></div><input type='file' id='importFile' accept='application/json' hidden></div>
 </div></div></dialog>
 <dialog id='login'><div class='lg'>
-<div class='lg-hero'><img id='lgLogo' alt=''><br><h1>Funko Tracker</h1><p>Your whole collection, on every device</p></div>
+<div class='lg-hero'><img id='lgLogo' alt=''><br><h1>Vitrine</h1><p>Your Pop Collection</p></div>
 <div class='lg-card'>
 <div class='lg-tabs'><button id='tabIn' class='on' type='button'>Sign in</button><button id='tabNew' type='button'>Create account</button></div>
 <label>Email<input id='lgEmail' type='email' autocomplete='username' autocapitalize='off' autocorrect='off' placeholder='you@example.com'></label>
@@ -71,4 +71,5 @@ input,textarea{font-size:16px}
 <script src='scan.js'></script>
 <script src='backup.js'></script>
 <script src='batch.js'></script>
+<script src='brand.js'></script>
 </body></html>
