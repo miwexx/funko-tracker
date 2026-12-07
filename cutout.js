@@ -35,6 +35,7 @@ function key(src) {
  for (let i = 0; i < src.length; i++) h = ((h << 5) + h + src.charCodeAt(i)) | 0;
  return src.length + ':' + h;
 }
+const mkey = src => 'm:' + key(src);
 
 let have = new Set();
 const ready = keysC().then(k => { have = new Set(k || []); }).catch(() => {});
@@ -96,8 +97,9 @@ function info() {
  const e = g('cutInfo');
  if (!e) return;
  const wp = withPhoto();
- const done = wp.filter(i => have.has(key(i.photo))).length;
- e.textContent = wp.length + ' Pops have a photo \u00b7 ' + done + ' already have a cutout \u00b7 ' + (wp.length - done) + ' left.';
+ const done = wp.filter(i => have.has(mkey(i.photo))).length;
+ const old = wp.filter(i => !have.has(mkey(i.photo)) && have.has(key(i.photo))).length;
+ e.textContent = wp.length + ' Pops have a photo \u00b7 ' + done + ' done with the better model \u00b7 ' + (wp.length - done) + ' left' + (old ? ' (' + old + ' still use an older, lower quality cutout)' : '') + '.';
 }
 function setRunning(on) {
  running = on;
@@ -110,9 +112,9 @@ async function run(limit) {
  if (running) return;
  await ready;
  stopFlag = false;
- const todo = withPhoto().filter(i => !have.has(key(i.photo)) && !failed.has(i.id)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+ const todo = withPhoto().filter(i => !have.has(mkey(i.photo)) && !failed.has(i.id)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
  const list = limit ? todo.slice(0, limit) : todo;
- if (!list.length) { msg('Nothing to do. Every Pop with a photo already has a cutout, or the rest failed earlier.'); return; }
+ if (!list.length) { msg('Nothing to do. Every Pop with a photo is done, or the rest failed earlier.'); return; }
  setRunning(true);
  let wl = null;
  try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
@@ -129,18 +131,18 @@ async function run(limit) {
  for (let n = 0; n < list.length; n++) {
   if (stopFlag) break;
   const it = list[n];
-  msg('Working: ' + (n + 1) + ' of ' + list.length + ' \u00b7 ' + (it.name || 'Pop') + (n === 0 ? ' (first one is slow while the model downloads)' : ''));
+  msg('Working: ' + (n + 1) + ' of ' + list.length + ' \u00b7 ' + (it.name || 'Pop') + (n === 0 ? ' (first one is slow while the bigger model downloads, about 80 MB)' : ''));
   const t0 = performance.now();
   try {
    const src = it.photo;
    const blob = await (await fetch(src)).blob();
    const out = await rb(blob, {
-    model: 'small',
+    model: 'medium',
     output: { format: 'image/png' },
     progress: (k, cur, tot) => { if (n === 0 && tot) msg('Downloading model: ' + Math.round(cur / tot * 100) + '%'); }
    });
    const cut = await trim(out);
-   const k = key(src);
+   const k = mkey(src);
    await putC(k, cut);
    have.add(k);
    urls.delete(k);
@@ -165,7 +167,7 @@ function showLabel() { return 'Show Cutouts On Details Page: ' + (showOn() ? 'On
 function addCard() {
  const pad = document.querySelector('#settings .pad');
  if (!pad || g('cutCard')) return;
- pad.insertAdjacentHTML('beforeend', "<div class='card' id='cutCard'><b>Remove Backgrounds (Test)</b><div class='note' style='margin:6px 0'>Uses an AI tool that runs on this phone to cut each Pop out of its white background. Your saved photos are never changed. Cutouts are kept on this device only and do not sync. Use Wi-Fi, plug in the phone and keep this screen open. The first photo is slow because the tool downloads (about 40 MB).</div><div id='cutInfo' class='note'></div><button type='button' class='btn sec full' id='cutTest'>Test On 10 Pops</button><button type='button' class='btn sec full' id='cutAll'>Run On All Pops</button><button type='button' class='btn sec full' id='cutStop' hidden>Stop</button><button type='button' class='btn sec full' id='cutShow'></button><button type='button' class='btn sec full' id='cutClear'>Delete All Cutouts</button><div id='cutMsg' class='note' style='margin-top:8px'></div></div>");
+ pad.insertAdjacentHTML('beforeend', "<div class='card' id='cutCard'><b>Remove Backgrounds (Test)</b><div class='note' style='margin:6px 0'>Uses an AI tool that runs on this phone to cut each Pop out of its white background. This version uses the better, larger model (about 80 MB download the first time). Your saved photos are never changed. Cutouts are kept on this device only and do not sync. Use Wi-Fi, plug in the phone and keep this screen open.</div><div id='cutInfo' class='note'></div><button type='button' class='btn sec full' id='cutTest'>Test On Next 10 Pops</button><button type='button' class='btn sec full' id='cutAll'>Run On All Pops</button><button type='button' class='btn sec full' id='cutStop' hidden>Stop</button><button type='button' class='btn sec full' id='cutShow'></button><button type='button' class='btn sec full' id='cutClear'>Delete All Cutouts</button><div id='cutMsg' class='note' style='margin-top:8px'></div></div>");
  g('cutShow').textContent = showLabel();
  g('cutTest').addEventListener('click', () => run(10));
  g('cutAll').addEventListener('click', () => run(0));
@@ -196,8 +198,8 @@ function scan() {
   const src = img.getAttribute('src');
   if (!src || !/^data:/.test(src)) return;
   img.dataset.cut = '1';
-  const k = key(src);
-  if (!have.has(k)) return;
+  const k = have.has(mkey(src)) ? mkey(src) : (have.has(key(src)) ? key(src) : null);
+  if (!k) return;
   urlFor(k).then(u => { if (u && img.isConnected) { img.src = u; img.classList.remove('jpg'); } }).catch(() => {});
  });
 }
