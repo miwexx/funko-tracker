@@ -14,6 +14,7 @@ st.textContent = `
 .sn-seg button{flex:1;border:0;background:none;padding:10px;border-radius:11px;font-weight:700;color:var(--mut)}
 .sn-seg button.on{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100}
 .sn-photo{display:block;max-height:190px;max-width:100%;margin:0 auto 12px;border-radius:16px;box-shadow:0 8px 24px #0008;object-fit:contain}
+.sn-photo.dim{opacity:.35}
 .sn-read{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .sn-read span{background:rgba(255,255,255,.12);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
 .sn-imgs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px;margin:12px 0}
@@ -171,6 +172,8 @@ async function searchImages(f) {
  return list.map(x => x.thumb);
 }
 
+const maxPick = () => (S.from === 'editor' ? 5 : 4);
+
 async function openPicker() {
  let f;
  if (S.embed) {
@@ -200,7 +203,7 @@ function pickerFoot() {
 
 function showPicker() {
  const f = S.read || {};
- const hint = S.from === 'editor' ? 'Tap the photo you want to use.' : 'Tap up to 4 photos to attach to this Pop.';
+ const hint = 'Tap up to ' + maxPick() + ' photos. The first one you tap becomes the main photo.';
  const grid = S.found.length ?
   "<div class='note'>Results for: " + esc(searchQuery(f)) + "</div><div class='note'>" + hint + "</div><div class='sn-imgs-grid'>" +
   S.found.map((u, i) => "<img class='sn-pk" + (S.chosen.has(i) ? ' on' : '') + "' data-pk='" + i + "' src='" + esc(u) + "' loading='lazy'>").join('') + "</div>" :
@@ -232,10 +235,11 @@ function showBarcodeResult() {
 
 function showIdentifiedResult(msg) {
  const r = S.read || {};
+ const useOnline = S.extra.length > 0;
  const chips = [r.name, r.number ? ('#' + r.number) : '', r.series, r.type === 'CHASE' ? 'Chase' : ''].filter(Boolean);
- const extra = S.extra.length ? "<div class='note'>Online photos selected:</div><div class='sn-imgs-grid'>" + S.extra.map(u => "<img class='sn-th' src='" + esc(u) + "'>").join('') + "</div>" : '';
+ const extra = useOnline ? "<div class='note'>Online photos selected. Your own photo will not be saved:</div><div class='sn-imgs-grid'>" + S.extra.map(u => "<img class='sn-th' src='" + esc(u) + "'>").join('') + "</div>" : '';
  shell('Review Details',
-  (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') +
+  (S.photo ? "<img class='sn-photo" + (useOnline ? " dim" : "") + "' src='" + S.photo + "'>" : '') +
   (msg ? "<div class='note' style='margin-bottom:8px'>" + esc(msg) + "</div>" : '') +
   (chips.length ? "<div class='note'>What I found:</div><div class='sn-read'>" + chips.map(x => "<span>" + esc(x) + "</span>").join('') + "</div>" : '') +
   seg() +
@@ -342,27 +346,40 @@ function editorFind() {
  if (!d.open) d.showModal();
  openPicker();
 }
+async function sendFiles(input, dataList) {
+ const dt = new DataTransfer();
+ let n = 0;
+ for (const data of dataList) {
+  const blob = await (await fetch(data)).blob();
+  dt.items.add(new File([blob], 'photo' + (++n) + '.' + (blob.type === 'image/png' ? 'png' : 'jpg'), { type: blob.type }));
+ }
+ input.files = dt.files;
+ input.dispatchEvent(new Event('change', { bubbles: true }));
+}
 async function applyToEditor() {
- const i = Array.from(S.chosen)[0];
- if (i == null) return;
- const u = S.found[i];
- working('Downloading photo\u2026');
- const data = await toData(u);
- const ph = g('ph'), msg = g('pmsg');
+ const idxs = Array.from(S.chosen);
+ if (!idxs.length) return;
+ working('Downloading ' + idxs.length + ' photo' + (idxs.length > 1 ? 's' : '') + '\u2026');
+ const got = [];
+ for (const i of idxs) {
+  const d = await toData(S.found[i]);
+  if (/^data:/.test(d)) got.push(d);
+ }
+ const ph = g('ph'), gf = g('gFile'), msg = g('pmsg');
  dlg().close();
- if (!/^data:/.test(data) || !ph) {
-  if (msg) msg.textContent = 'Could not download that photo. Try another one.';
+ if (!got.length || !ph) {
+  if (msg) msg.textContent = 'Could not download those photos. Try others.';
   return;
  }
  try {
-  const blob = await (await fetch(data)).blob();
-  const file = new File([blob], 'photo.' + (blob.type === 'image/png' ? 'png' : 'jpg'), { type: blob.type });
-  const dt = new DataTransfer();
-  dt.items.add(file);
-  ph.files = dt.files;
-  ph.dispatchEvent(new Event('change', { bubbles: true }));
+  await sendFiles(ph, [got[0]]);
+  if (got.length > 1) {
+   if (gf) await sendFiles(gf, got.slice(1));
+   else if (msg) msg.textContent = 'Main photo set. The extra images box was not found.';
+  }
+  if (msg && got.length < idxs.length) msg.textContent = got.length + ' of ' + idxs.length + ' photos could be downloaded.';
  } catch (e) {
-  if (msg) msg.textContent = 'Could not attach that photo.';
+  if (msg) msg.textContent = 'Could not attach those photos.';
  }
 }
 document.addEventListener('click', e => {
@@ -386,14 +403,9 @@ function onClick(e) {
  const pk = t.closest('.sn-pk');
  if (pk) {
   const i = +pk.dataset.pk;
-  if (S.from === 'editor') {
-   S.chosen = new Set([i]);
-   dlg().querySelectorAll('.sn-pk').forEach(el => el.classList.toggle('on', +el.dataset.pk === i));
-  } else {
-   if (S.chosen.has(i)) S.chosen.delete(i);
-   else if (S.chosen.size < 4) S.chosen.add(i);
-   pk.classList.toggle('on', S.chosen.has(i));
-  }
+  if (S.chosen.has(i)) S.chosen.delete(i);
+  else if (S.chosen.size < maxPick()) S.chosen.add(i);
+  pk.classList.toggle('on', S.chosen.has(i));
   const ub = g('pkUseBtn');
   if (ub) ub.textContent = 'Use Selected (' + S.chosen.size + ')';
   return;
@@ -427,10 +439,10 @@ function onClick(e) {
    else showBarcodeResult();
   } else if (k === 'pkUse') {
    if (S.from === 'editor') { applyToEditor(); return; }
-   const urls = Array.from(S.chosen).sort((x, y) => x - y).map(i => S.found[i]).filter(Boolean);
+   const urls = Array.from(S.chosen).map(i => S.found[i]).filter(Boolean);
    if (S.from === 'review') {
     S.extra = urls;
-    showIdentifiedResult(urls.length ? urls.length + ' online photo' + (urls.length > 1 ? 's' : '') + ' selected.' : '');
+    showIdentifiedResult(urls.length ? urls.length + ' online photo' + (urls.length > 1 ? 's' : '') + ' selected. Your own photo will not be saved.' : '');
    } else {
     S.imgs = S.imgs.concat(urls.filter(u => S.imgs.indexOf(u) < 0));
     showBarcodeResult();
@@ -440,6 +452,7 @@ function onClick(e) {
    S.read = Object.assign({}, S.read, ed);
    clipImage().then(img => {
     S.photo = img;
+    S.extra = [];
     showIdentifiedResult('Photo attached. Check the details, then add the Pop.');
    }).catch(er => {
     showIdentifiedResult(er.message || 'Could not read the clipboard.');
@@ -449,7 +462,7 @@ function onClick(e) {
    saveImportedPop(r.name, r.number, r.series, r.type, r.upc ? 'UPC: ' + r.upc : '', pickedImgs());
   } else if (k === 'savePop') {
    const ed = readEdits();
-   const pics = (S.photo ? [S.photo] : []).concat(S.extra);
+   const pics = S.extra.length ? S.extra.slice() : (S.photo ? [S.photo] : []);
    saveImportedPop(ed.name || S.read.name, ed.number || S.read.number, ed.series || S.read.series, ed.type || S.read.type, ed.notes, pics);
   }
  }
