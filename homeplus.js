@@ -27,10 +27,10 @@ body{touch-action:pan-y}
 #list.grid .item .hm-why{display:none}
 body.hp-az #list:not(.grid) .item{padding-right:40px}
 body.hp-az #list.grid .item{padding-right:8px}
-#hpAz{position:fixed;right:max(6px,env(safe-area-inset-right));top:120px;bottom:calc(env(safe-area-inset-bottom) + 90px);width:24px;z-index:25;display:none;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;border-radius:12px;background:rgba(10,8,40,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
-#hpAz span{font-size:10px;line-height:1;font-weight:700;color:var(--ac);width:22px;text-align:center}
+#hpAz{position:fixed;right:max(6px,env(safe-area-inset-right));top:120px;bottom:calc(env(safe-area-inset-bottom) + 90px);width:24px;z-index:40;display:none;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;border-radius:12px;background:rgba(10,8,40,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#hpAz span{font-size:10px;line-height:1;font-weight:700;color:var(--ac);width:22px;text-align:center;pointer-events:none}
 #hpAz span.off{color:rgba(255,255,255,.22)}
-#hpBub{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:26;display:none;width:76px;height:76px;border-radius:20px;background:rgba(10,8,40,.85);border:1px solid var(--ac);color:var(--ac);font-size:40px;font-weight:800;align-items:center;justify-content:center}
+#hpBub{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:41;display:none;width:76px;height:76px;border-radius:20px;background:rgba(10,8,40,.85);border:1px solid var(--ac);color:var(--ac);font-size:40px;font-weight:800;align-items:center;justify-content:center;pointer-events:none}
 #hpUp{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom) + 22px);z-index:25;display:none;align-items:center;gap:6px;padding:12px 16px;border:0;border-radius:999px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;font-weight:800;font-size:14px;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 #fltDlg .pad{padding-bottom:30px}
 #fltDlg label select{margin-top:6px}
@@ -199,26 +199,38 @@ function step() {
  bub.style.display = 'flex';
  scrollToEl(idx.get(curL));
 }
-az.addEventListener('touchstart', e => {
+const inAz = (x, y) => {
+ if (az.style.display === 'none' || document.querySelector('dialog[open]')) return false;
+ const r = az.getBoundingClientRect();
+ return x >= r.left - 24 && x <= window.innerWidth && y >= r.top && y <= r.bottom;
+};
+document.addEventListener('touchstart', e => {
+ if (e.touches.length !== 1) return;
+ const p = e.touches[0];
+ if (!inAz(p.clientX, p.clientY)) return;
  e.preventDefault();
+ e.stopImmediatePropagation();
  azOn = true; curL = null;
- wantFrom(e.touches[0].clientY);
+ wantFrom(p.clientY);
  step();
  clearInterval(timer);
  timer = setInterval(step, 140);
-}, { passive: false });
-az.addEventListener('touchmove', e => {
+}, { capture: true, passive: false });
+document.addEventListener('touchmove', e => {
  if (!azOn) return;
  e.preventDefault();
+ e.stopImmediatePropagation();
  wantFrom(e.touches[0].clientY);
-}, { passive: false });
-const azEnd = () => {
+}, { capture: true, passive: false });
+const azEnd = e => {
+ if (!azOn) return;
+ if (e && e.cancelable) e.preventDefault();
  azOn = false;
  clearInterval(timer);
  setTimeout(() => { if (!azOn) bub.style.display = 'none'; }, 400);
 };
-az.addEventListener('touchend', azEnd);
-az.addEventListener('touchcancel', azEnd);
+document.addEventListener('touchend', azEnd, { capture: true, passive: false });
+document.addEventListener('touchcancel', azEnd, { capture: true, passive: false });
 
 setView();
 setTimeout(tidy, 350);
