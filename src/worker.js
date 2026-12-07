@@ -72,32 +72,25 @@ async function identifyFree(env,dataUrl){
  return read;
 }
 
-// 3. FREE online photo search via the Funko Fandom wiki (no key)
-function wikiClean(s){return String(s||'').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g,'$1').replace(/<[^>]+>/g,'').replace(/'''?/g,'').trim().slice(0,80)}
-async function wikiSearch(q){
+// 3. Google image results through Serper (free 2,500 queries, key kept as a Worker secret)
+async function photoSearch(env,q){
+ if(!env.SERPER_KEY)return {error:'Photo search key is not set yet. Add the secret SERPER_KEY in Cloudflare.'};
  q=str(q);
- if(q.length<2)return {results:[]};
- const qs='?action=query&format=json&origin=*&generator=search&gsrnamespace=0&gsrlimit=8&gsrsearch='+encodeURIComponent(q)+'&prop=pageimages|revisions&piprop=thumbnail&pithumbsize=500&rvprop=content&rvslots=main';
- let d=null,last='';
- for(const path of ['/api.php','/w/api.php']){
-  try{
-   const r=await fetch('https://funko.fandom.com'+path+qs,{headers:{'user-agent':'FunkoTracker/1.0','accept':'application/json'},signal:AbortSignal.timeout(10000)});
-   if(!r.ok){last='Wiki answered '+r.status;continue}
-   d=await r.json();
-   if(d&&d.query)break;
-   last='No wiki matches';
-  }catch(e){last=String((e&&e.message)||e)}
+ if(q.length<3)return {error:'Search text is too short.'};
+ try{
+  const r=await fetch('https://google.serper.dev/images',{
+   method:'POST',
+   headers:{'X-API-KEY':env.SERPER_KEY,'content-type':'application/json'},
+   body:JSON.stringify({q:q,num:20,gl:'us',hl:'en'}),
+   signal:AbortSignal.timeout(12000)
+  });
+  if(!r.ok){const t=await r.text();return {error:'Photo search answered '+r.status+': '+t.replace(/\s+/g,' ').slice(0,120)}}
+  const d=await r.json();
+  const images=(d.images||[]).slice(0,24).map(x=>({thumb:x.thumbnailUrl||x.imageUrl||'',full:x.imageUrl||'',title:str(x.title)})).filter(x=>x.thumb);
+  return {images:images};
+ }catch(e){
+  return {error:'Photo search failed: '+String((e&&e.message)||e)};
  }
- if(!d||!d.query)return {results:[],note:last};
- const pages=Object.values(d.query.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0));
- const results=pages.map(p=>{
-  const rev=(p.revisions||[])[0]||{};
-  const txt=String(((rev.slots||{}).main||{})['*']||rev['*']||'').slice(0,4000);
-  const nm=/\|\s*(?:pop_?number|box_?number|number|no)\s*=\s*#?\s*(\d{1,5})/i.exec(txt)||/#\s*(\d{1,5})\b/.exec(p.title||'');
-  const sr=/\|\s*(?:series|line|license|fandom)\s*=\s*([^\n|]+)/i.exec(txt);
-  return {title:str(p.title),number:nm?nm[1]:'',series:sr?wikiClean(sr[1]):'',thumb:(p.thumbnail&&p.thumbnail.source)||''};
- });
- return {results:results};
 }
 
 // Scrape page images directly without paid search grounding
@@ -163,15 +156,15 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,v:4,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,v:5,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/barcode'){
     const upc=url.searchParams.get('upc');
     return J(await lookupBarcode(upc));
    }
-   if(p==='/api/wiki'){
-    return J(await wikiSearch(url.searchParams.get('q')));
+   if(p==='/api/photos'){
+    return J(await photoSearch(env,url.searchParams.get('q')));
    }
    if(p==='/api/img'){
     const u=safeUrl(url.searchParams.get('u'));

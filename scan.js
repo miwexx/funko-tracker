@@ -158,44 +158,12 @@ function openGoogle(f) {
  window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(searchQuery(f)), '_blank');
 }
 
-async function googleImages(f) {
- const u = 'https://www.google.com/search?tbm=isch&gbv=1&hl=en&safe=off&q=' + encodeURIComponent(searchQuery(f));
- const r = await fetch('/api/img?u=' + encodeURIComponent(u));
- if (!r.ok) throw new Error('Google answered ' + r.status + '.');
- const html = await r.text();
- const out = [], seen = new Set();
- const re = /src="(https:\/\/encrypted-tbn\d\.gstatic\.com\/images\?[^"]+)"/g;
- let m;
- while ((m = re.exec(html)) && out.length < 24) {
-  const u2 = m[1].replace(/&amp;/g, '&');
-  if (!seen.has(u2)) { seen.add(u2); out.push(u2); }
- }
- if (!out.length) throw new Error('Google returned no photos.');
- return out;
-}
-
-async function bingImages(f) {
- const u = 'https://www.bing.com/images/async?q=' + encodeURIComponent(searchQuery(f)) + '&first=0&count=30&adlt=off';
- const r = await fetch('/api/img?u=' + encodeURIComponent(u));
- if (!r.ok) throw new Error('Bing answered ' + r.status + '.');
- const html = await r.text();
- const out = [], seen = new Set();
- const re = /\sm="(\{.*?\})"/g;
- let m;
- while ((m = re.exec(html)) && out.length < 24) {
-  try {
-   const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
-   if (j.turl && !seen.has(j.turl)) { seen.add(j.turl); out.push(j.turl); }
-  } catch (e) {}
- }
- if (!out.length) throw new Error('Bing returned no photos.');
- return out;
-}
-
 async function searchImages(f) {
- let first = '';
- try { return await googleImages(f); } catch (e) { first = e.message || 'Google failed.'; }
- try { return await bingImages(f); } catch (e) { throw new Error(first + ' ' + (e.message || '')); }
+ const d = await api('/api/photos?q=' + encodeURIComponent(searchQuery(f)), null, 20000);
+ if (d.error) throw new Error(d.error);
+ const out = (d.images || []).map(x => x.thumb).filter(Boolean);
+ if (!out.length) throw new Error('No photos found for that search.');
+ return out;
 }
 
 async function openPicker() {
