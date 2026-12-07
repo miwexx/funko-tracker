@@ -5,18 +5,21 @@ st.textContent=`
 body{background:var(--bg)!important}
 #stats{display:none!important}
 #add{display:none!important}
+#sub{display:none!important}
+.top{padding-bottom:12px}
 .filters #x_fstat{display:none}
 #gear,#infoBtn{display:flex;align-items:center;justify-content:center;padding:0;line-height:1}
 #gear svg{width:22px;height:22px;display:block}
-#home{padding:4px 14px 6px}
+#home{padding:2px 14px 6px}
 #home button{-webkit-tap-highlight-color:transparent;outline:none}
-.hm-hero{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:18px 18px 14px}
-.hm-lbl{font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--mut)}
-.hm-big{font-size:36px;font-weight:800;color:#fff;line-height:1.1;margin:4px 0 10px}
-.hm-stats{display:flex;gap:8px}
-.hm-stat{flex:1;background:rgba(0,0,0,.25);border-radius:14px;padding:9px 10px;min-width:0}
-.hm-stat b{display:block;font-size:16px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hm-stat span{font-size:10px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mut)}
+.hm-hero{display:flex;align-items:center;gap:14px;background:linear-gradient(135deg,rgba(255,183,3,.14),rgba(255,255,255,.05) 55%);border:1px solid rgba(255,183,3,.28);border-radius:24px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.hm-main{flex:1;min-width:0}
+.hm-lbl{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--mut)}
+.hm-big{font-size:clamp(26px,8.4vw,36px);font-weight:800;color:#fff;line-height:1.1;margin:6px 0 0;white-space:nowrap;letter-spacing:-.5px}
+.hm-side{flex:none;width:108px;display:flex;flex-direction:column;gap:8px}
+.hm-stat{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 12px;min-width:0}
+.hm-stat b{display:block;font-size:20px;line-height:1.1;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-stat span{display:block;margin-top:2px;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--ac)}
 .hm-sec{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:16px 4px 8px}
 .hm-act{display:flex;gap:8px}
 .hm-act button{flex:1;min-width:0;min-height:78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 2px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:#fff;font-weight:700;font-size:11px;line-height:1.15;text-align:center}
@@ -48,8 +51,8 @@ const bar=document.querySelector('.bar');
 if(!bar)return;
 const home=document.createElement('section');
 home.id='home';
-home.innerHTML=`<div class='hm-hero'><div class='hm-lbl'>Total Value</div><div class='hm-big' id='hmTotal'>$0.00</div>
-<div class='hm-stats'><div class='hm-stat'><b id='hmOwned'>0</b><span>Owned</span></div><div class='hm-stat'><b id='hmWant'>0</b><span>Wishlist</span></div></div></div>
+home.innerHTML=`<div class='hm-hero'><div class='hm-main'><div class='hm-lbl'>Total Value</div><div class='hm-big' id='hmTotal'>$0.00</div></div>
+<div class='hm-side'><div class='hm-stat'><b id='hmOwned'>0</b><span>Owned</span></div><div class='hm-stat'><b id='hmWant'>0</b><span>Wishlist</span></div></div></div>
 <div class='hm-sec'>My Collection</div>
 <div class='hm-act'>
 <button id='hmAdd' type='button'><i><b class='hm-plus'></b></i>Add New</button>
@@ -135,11 +138,6 @@ function update(){
  $$('hmNOwn').textContent=c.own;
  $$('hmNWish').textContent=c.want;
  $$('hmNChk').textContent=c.chk;
- if(c.total){
-  const ph=owned.filter(i=>i.photo).length;
-  const sb=$$('sub');
-  if(sb)sb.textContent=c.own+' Pops · '+c.want+' Wanted · '+ph+' With Photos';
- }
  const rec=[...items].sort((a,b)=>(b.added||0)-(a.added||0)).slice(0,10);
  $$('hmRec').innerHTML=rec.map(i=>`<button class='hm-rc' type='button' data-id='${i.id}'><div class='im'>${i.photo?`<img class='${isPng(i.photo)?'':'jpg'}' src='${i.photo}'>`:esc((i.name||'?').trim().charAt(0).toUpperCase())}</div><div class='nm'>${esc(i.name)}</div></button>`).join('');
  refresh();
