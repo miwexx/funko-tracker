@@ -43,7 +43,7 @@ select option{color:#000}
 .empty{text-align:center;padding:50px 30px;color:var(--mut)}
 .fab{position:fixed;right:20px;bottom:calc(env(safe-area-inset-bottom) + 22px);width:62px;height:62px;border-radius:50%;border:0;font-size:32px;color:#1a1100;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 8px 24px #ffb70344,0 4px 12px #0008}
 dialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:var(--bg);color:var(--tx);overflow:hidden}
-dialog::backdrop{background:#000}
+dialog::backdrop{background:transparent}
 dialog[open]{animation:slidein .25s ease-out}
 @keyframes slidein{from{transform:translateX(100%)}to{transform:none}}
 .sheet{height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:60px;background:radial-gradient(circle at 20% -10%,#3a2f7a 0,transparent 45%),var(--bg)}
