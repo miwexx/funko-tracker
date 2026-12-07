@@ -11,7 +11,8 @@ html,body{overflow-x:clip;max-width:100vw}
 body{touch-action:pan-y}
 .hm-rec{touch-action:pan-x pan-y}
 .filters{display:none!important}
-#hpTop{position:sticky;top:env(safe-area-inset-top);z-index:30;background:var(--bg);padding:4px 0 6px;max-width:100%;overflow:hidden}
+#hpCover{position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg);z-index:35;pointer-events:none}
+#hpTop{position:sticky;top:env(safe-area-inset-top);z-index:30;background:var(--bg);padding:4px 0 8px;max-width:100%;overflow:hidden}
 #hpTop .bar{margin-bottom:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap}
 #hpTop .bar input{min-width:0;flex:1 1 0}
 .hp-btn{flex:none;min-height:44px;padding:0 13px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--tx);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}
@@ -37,6 +38,10 @@ body.hp-az #list.grid .item{padding-right:8px}
 #fltDlg label select{margin-top:6px}
 `;
 document.head.appendChild(st);
+
+const cover = document.createElement('div');
+cover.id = 'hpCover';
+document.body.appendChild(cover);
 
 const top = document.createElement('div');
 top.id = 'hpTop';
