@@ -1,6 +1,6 @@
 (() => {
 const g = id => document.getElementById(id);
-const S = { want: false, photo: null, read: {}, imgs: [] };
+const S = { want: false, photo: null, read: {}, imgs: [], extra: [], found: [], chosen: new Set(), from: 'review', pkErr: '' };
 const st = document.createElement('style');
 st.textContent = `
 .sn-big{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);margin-bottom:10px;cursor:pointer}
@@ -14,9 +14,13 @@ st.textContent = `
 .sn-read{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
 .sn-read span{background:rgba(255,255,255,.12);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
 .sn-imgs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px;margin:12px 0}
-.sn-img-pick{width:100%;aspect-ratio:1;border-radius:12px;border:2px solid var(--line);background:#fff;object-fit:contain;cursor:pointer;padding:4px}
-.sn-img-pick.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
-.sn-foot{position:sticky;bottom:0;padding:12px 0 4px;background:linear-gradient(rgba(18,18,42,0),var(--bg) 40%)}
+.sn-img-pick,.sn-pk{width:100%;aspect-ratio:1;border-radius:12px;border:2px solid var(--line);background:#fff;object-fit:contain;cursor:pointer;padding:4px}
+.sn-img-pick.on,.sn-pk.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
+.sn-th{width:100%;aspect-ratio:1;border-radius:12px;background:#fff;object-fit:contain;padding:4px}
+.sn-foot{position:sticky;bottom:0;z-index:2;padding:10px 0 calc(env(safe-area-inset-bottom) + 8px);background:var(--bg);border-top:1px solid var(--line)}
+.sn-foot .btn.full{margin-top:0}
+.sn-row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.sn-row3 .btn{margin:0;padding:10px 4px;font-size:13px;white-space:normal;line-height:1.15}
 .sn-err{color:#ff9a9a;font-size:14px;margin:12px 0}
 `;
 document.head.appendChild(st);
@@ -61,7 +65,7 @@ function shell(title, body) {
 const seg = () => "<div class='sn-seg'><button type='button' data-w='0' class='" + (S.want ? '' : 'on') + "'>Add To Collection</button><button type='button' data-w='1' class='" + (S.want ? 'on' : '') + "'>Add To Wishlist</button></div>";
 
 function menu() {
- S.photo = null; S.read = {}; S.imgs = [];
+ S.photo = null; S.read = {}; S.imgs = []; S.extra = []; S.found = []; S.chosen = new Set(); S.pkErr = '';
  shell('Add A Pop', seg() +
   "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box or its barcode.</span></div></button>" +
   "<button class='sn-big' data-a='pick' type='button'><i>\ud83d\uddbc\ufe0f</i><div><b>Choose A Photo</b><span>Pick a picture from your photo library.</span></div></button>" +
@@ -139,18 +143,65 @@ async function handleUpc(upc) {
  } catch (e) { fail(e.message); }
 }
 
-function searchUrl(f) {
- const q = ['funko pop', f.name, f.number ? '#' + f.number : '', f.series].filter(Boolean).join(' ');
- return 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q);
+function searchQuery(f) {
+ return ['funko pop', f.name, f.number ? '#' + f.number : '', f.series].filter(Boolean).join(' ');
 }
-function openSearch(f) {
- window.open(searchUrl(f), '_blank');
+function openGoogle(f) {
+ window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(searchQuery(f)), '_blank');
+}
+
+async function bingImages(q) {
+ const u = 'https://www.bing.com/images/async?q=' + encodeURIComponent(q) + '&first=0&count=30&adlt=off';
+ const r = await fetch('/api/img?u=' + encodeURIComponent(u));
+ if (!r.ok) throw new Error('Photo search answered ' + r.status + '.');
+ const html = await r.text();
+ const out = [], seen = new Set();
+ const re = /\sm="(\{.*?\})"/g;
+ let m;
+ while ((m = re.exec(html)) && out.length < 24) {
+  try {
+   const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+   if (j.turl && !seen.has(j.turl)) { seen.add(j.turl); out.push(j.turl); }
+  } catch (e) {}
+ }
+ if (!out.length) throw new Error('No photos came back from the search.');
+ return out;
+}
+
+async function openPicker() {
+ S.from = g('snEditName') ? 'review' : 'barcode';
+ const f = currentFields();
+ if (S.from === 'review') S.read = Object.assign({}, S.read, f);
+ working('Searching for photos\u2026');
+ S.chosen = new Set();
+ S.pkErr = '';
+ try { S.found = await bingImages(searchQuery(f)); }
+ catch (e) { S.found = []; S.pkErr = e.message || 'Photo search failed.'; }
+ showPicker();
+}
+
+function pickerFoot() {
+ return "<div class='sn-foot'>" +
+  "<button class='btn full' type='button' data-act='pkUse' id='pkUseBtn'>Use Selected (" + S.chosen.size + ")</button>" +
+  "<div class='sn-row3'>" +
+   "<button class='btn sec' type='button' data-act='webFind'>Open Google</button>" +
+   "<button class='btn sec' type='button' data-act='pkAgain'>Search Again</button>" +
+   "<button class='btn sec' type='button' data-act='pkBack'>Back</button>" +
+  "</div></div>";
+}
+
+function showPicker() {
+ const grid = S.found.length ?
+  "<div class='note'>Tap up to 4 photos to attach to this Pop.</div><div class='sn-imgs-grid'>" +
+  S.found.map((u, i) => "<img class='sn-pk" + (S.chosen.has(i) ? ' on' : '') + "' data-pk='" + i + "' src='" + esc(u) + "' loading='lazy'>").join('') + "</div>" :
+  "<div class='sn-err'>" + esc(S.pkErr || 'No photos found.') + "</div><div class='note'>You can open Google instead, then use Paste Copied Photo.</div>";
+ shell('Pick Photos', grid + pickerFoot());
 }
 
 function showBarcodeResult() {
  const r = S.read || {};
  const imgHtml = S.imgs.length ?
-  "<div class='note'>Found official photos. Tap any to include:</div><div class='sn-imgs-grid'>" +
+  "<div class='note'>Found photos. Tap any to include:</div><div class='sn-imgs-grid'>" +
   S.imgs.map((u, i) => "<img class='sn-img-pick on' data-img-idx='" + i + "' src='" + esc(u) + "'>").join('') + "</div>" :
   "<div class='note'>No stock photos found for this barcode.</div>";
 
@@ -163,14 +214,17 @@ function showBarcodeResult() {
   imgHtml +
   "<div class='sn-foot'>" +
    "<button class='btn full' type='button' data-act='saveBarcode'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
-   "<button class='btn sec full' type='button' data-act='webFind'>Find Photos Online</button>" +
-   "<button class='btn sec full' type='button' data-a='menu'>Cancel</button>" +
-  "</div>");
+   "<div class='sn-row3'>" +
+    "<button class='btn sec' type='button' data-act='openPicker'>Find Online</button>" +
+    "<button class='btn sec' type='button' data-act='webFind'>Open Google</button>" +
+    "<button class='btn sec' type='button' data-a='menu'>Cancel</button>" +
+   "</div></div>");
 }
 
 function showIdentifiedResult(msg) {
  const r = S.read || {};
  const chips = [r.name, r.number ? ('#' + r.number) : '', r.series, r.type === 'CHASE' ? 'Chase' : ''].filter(Boolean);
+ const extra = S.extra.length ? "<div class='note'>Online photos selected:</div><div class='sn-imgs-grid'>" + S.extra.map(u => "<img class='sn-th' src='" + esc(u) + "'>").join('') + "</div>" : '';
  shell('Review Details',
   (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') +
   (msg ? "<div class='note' style='margin-bottom:8px'>" + esc(msg) + "</div>" : '') +
@@ -183,12 +237,14 @@ function showIdentifiedResult(msg) {
    "<label>Type<input id='snEditType' value='" + esc(r.type || 'COMMON') + "'></label>" +
    "<label>Notes<input id='snEditNotes' value='" + esc(r.notes || '') + "'></label>" +
   "</div>" +
+  extra +
   "<div class='sn-foot'>" +
    "<button class='btn full' type='button' data-act='savePop'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
-   "<button class='btn sec full' type='button' data-act='webFind'>Find Photos Online</button>" +
-   "<button class='btn sec full' type='button' data-act='pastePhoto'>Paste Copied Photo</button>" +
-   "<button class='btn sec full' type='button' data-a='menu'>Cancel</button>" +
-  "</div>");
+   "<div class='sn-row3'>" +
+    "<button class='btn sec' type='button' data-act='openPicker'>Find Online</button>" +
+    "<button class='btn sec' type='button' data-act='pastePhoto'>Paste Photo</button>" +
+    "<button class='btn sec' type='button' data-a='menu'>Cancel</button>" +
+   "</div></div>");
 }
 
 async function toData(u) {
@@ -268,6 +324,16 @@ function onClick(e) {
   dlg().querySelectorAll('.sn-seg button').forEach(b => b.classList.toggle('on', (b.dataset.w === '1') === S.want));
   return;
  }
+ const pk = t.closest('.sn-pk');
+ if (pk) {
+  const i = +pk.dataset.pk;
+  if (S.chosen.has(i)) S.chosen.delete(i);
+  else if (S.chosen.size < 4) S.chosen.add(i);
+  pk.classList.toggle('on', S.chosen.has(i));
+  const ub = g('pkUseBtn');
+  if (ub) ub.textContent = 'Use Selected (' + S.chosen.size + ')';
+  return;
+ }
  const imgPick = t.closest('.sn-img-pick');
  if (imgPick) {
   imgPick.classList.toggle('on');
@@ -286,7 +352,22 @@ function onClick(e) {
  if (act) {
   const k = act.dataset.act;
   if (k === 'webFind') {
-   openSearch(currentFields());
+   openGoogle(currentFields());
+  } else if (k === 'openPicker') {
+   openPicker();
+  } else if (k === 'pkAgain') {
+   openPicker();
+  } else if (k === 'pkBack') {
+   if (S.from === 'review') showIdentifiedResult(''); else showBarcodeResult();
+  } else if (k === 'pkUse') {
+   const urls = Array.from(S.chosen).sort((x, y) => x - y).map(i => S.found[i]).filter(Boolean);
+   if (S.from === 'review') {
+    S.extra = urls;
+    showIdentifiedResult(urls.length ? urls.length + ' online photo' + (urls.length > 1 ? 's' : '') + ' selected.' : '');
+   } else {
+    S.imgs = S.imgs.concat(urls.filter(u => S.imgs.indexOf(u) < 0));
+    showBarcodeResult();
+   }
   } else if (k === 'pastePhoto') {
    const ed = readEdits();
    S.read = Object.assign({}, S.read, ed);
@@ -301,7 +382,8 @@ function onClick(e) {
    saveImportedPop(r.name, r.number, r.series, r.type, r.upc ? 'UPC: ' + r.upc : '', pickedImgs());
   } else if (k === 'savePop') {
    const ed = readEdits();
-   saveImportedPop(ed.name || S.read.name, ed.number || S.read.number, ed.series || S.read.series, ed.type || S.read.type, ed.notes, S.photo ? [S.photo] : []);
+   const pics = (S.photo ? [S.photo] : []).concat(S.extra);
+   saveImportedPop(ed.name || S.read.name, ed.number || S.read.number, ed.series || S.read.series, ed.type || S.read.type, ed.notes, pics);
   }
  }
 }
