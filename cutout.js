@@ -1,7 +1,7 @@
 (() => {
 const g = id => document.getElementById(id);
 const KEY = 'funko_cut';
-const isOn = () => localStorage.getItem(KEY) !== '0';
+const isOn = () => localStorage.getItem(KEY) === '1';
 
 const st = document.createElement('style');
 st.textContent = `
@@ -88,7 +88,7 @@ function label() { return 'Transparent Photos On Details Page: ' + (isOn() ? 'On
 function addCard() {
  const pad = document.querySelector('#settings .pad');
  if (!pad || g('cutCard')) return;
- pad.insertAdjacentHTML('beforeend', "<div class='card' id='cutCard'><b>Photo Look</b><div class='note' style='margin:6px 0'>Hides the white background around a Pop's photo on its details page. It only changes how the photo is shown. Nothing is changed in your saved photos. If a photo looks wrong, turn this off.</div><button type='button' class='btn sec full' id='cutBtn'></button></div>");
+ pad.insertAdjacentHTML('beforeend', "<div class='card' id='cutCard'><b>Photo Look (Experimental)</b><div class='note' style='margin:6px 0'>Tries to hide the white background around a Pop's photo on its details page. It can wrongly erase white parts of a box, so it is off by default. It only changes how the photo is shown, never your saved photos.</div><button type='button' class='btn sec full' id='cutBtn'></button></div>");
  const b = g('cutBtn');
  b.textContent = label();
  b.addEventListener('click', () => {
@@ -96,7 +96,7 @@ function addCard() {
   b.textContent = label();
   const n = g('cutNote');
   if (n) n.remove();
-  b.insertAdjacentHTML('afterend', "<div id='cutNote' class='note' style='margin-top:8px'>Reopen a Pop to see the change.</div>");
+  b.insertAdjacentHTML('afterend', "<div id='cutNote' class='note' style='margin-top:8px'>Close the app fully and reopen it to see the change.</div>");
  });
 }
 addCard();
