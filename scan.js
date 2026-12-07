@@ -3,6 +3,9 @@ const g = id => document.getElementById(id);
 const S = { want: false, photo: null, read: {}, imgs: [], extra: [], found: [], chosen: new Set(), from: 'review', pkErr: '' };
 const st = document.createElement('style');
 st.textContent = `
+#scanDlg .sheet{display:flex;flex-direction:column;height:100%;overflow:hidden}
+#scanDlg .sh{flex:none}
+#scanDlg .pad{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:16px}
 .sn-big{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);margin-bottom:10px;cursor:pointer}
 .sn-big i{font-style:normal;font-size:26px;line-height:1;width:34px;text-align:center}
 .sn-big b{display:block;font-size:16px}
@@ -17,7 +20,7 @@ st.textContent = `
 .sn-img-pick,.sn-pk{width:100%;aspect-ratio:1;border-radius:12px;border:2px solid var(--line);background:#fff;object-fit:contain;cursor:pointer;padding:4px}
 .sn-img-pick.on,.sn-pk.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac)}
 .sn-th{width:100%;aspect-ratio:1;border-radius:12px;background:#fff;object-fit:contain;padding:4px}
-.sn-foot{position:sticky;bottom:0;z-index:2;padding:10px 0 calc(env(safe-area-inset-bottom) + 8px);background:var(--bg);border-top:1px solid var(--line)}
+.sn-foot{flex:none;padding:10px 16px calc(env(safe-area-inset-bottom) + 10px);background:var(--bg);border-top:1px solid var(--line)}
 .sn-foot .btn.full{margin-top:0}
 .sn-row3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
 .sn-row3 .btn{margin:0;padding:10px 4px;font-size:13px;white-space:normal;line-height:1.15}
@@ -59,8 +62,8 @@ function dlg() {
  d.addEventListener('change', onChange);
  return d;
 }
-function shell(title, body) {
- dlg().innerHTML = "<div class='sheet'><div class='sh'><button class='back' data-back type='button'>\u2039 Back</button><b>" + title + "</b><span class='sp'></span></div><div class='pad'>" + body + "</div></div>";
+function shell(title, body, foot) {
+ dlg().innerHTML = "<div class='sheet'><div class='sh'><button class='back' data-back type='button'>\u2039 Back</button><b>" + title + "</b><span class='sp'></span></div><div class='pad'>" + body + "</div>" + (foot ? "<div class='sn-foot'>" + foot + "</div>" : '') + "</div>";
 }
 const seg = () => "<div class='sn-seg'><button type='button' data-w='0' class='" + (S.want ? '' : 'on') + "'>Add To Collection</button><button type='button' data-w='1' class='" + (S.want ? 'on' : '') + "'>Add To Wishlist</button></div>";
 
@@ -78,7 +81,8 @@ function working(msg) {
  shell('Working', (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') + "<div class='note' style='text-align:center;font-size:14px'>" + esc(msg) + "</div>");
 }
 function fail(msg) {
- shell('Something Went Wrong', (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') + "<div class='sn-err'>" + esc(msg) + "</div><button class='btn full' type='button' data-a='menu'>Try Again</button><button class='btn sec full' type='button' data-a='man'>Add Manually Instead</button>");
+ shell('Something Went Wrong', (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') + "<div class='sn-err'>" + esc(msg) + "</div>",
+  "<button class='btn full' type='button' data-a='menu'>Try Again</button><div class='sn-row3' style='grid-template-columns:1fr'><button class='btn sec' type='button' data-a='man'>Add Manually Instead</button></div>");
 }
 
 async function api(path, opt, ms) {
@@ -143,29 +147,44 @@ async function handleUpc(upc) {
  } catch (e) { fail(e.message); }
 }
 
+function cleanName(n) {
+ return String(n || '').replace(/[()\[\]#"]/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function searchQuery(f) {
- return ['funko pop', f.name, f.number ? '#' + f.number : '', f.series].filter(Boolean).join(' ');
+ return ['Funko Pop', f.series, cleanName(f.name), f.number].filter(Boolean).join(' ');
 }
 function openGoogle(f) {
  window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(searchQuery(f)), '_blank');
 }
 
-async function bingImages(q) {
- const u = 'https://www.bing.com/images/async?q=' + encodeURIComponent(q) + '&first=0&count=30&adlt=off';
+function scoreTitle(title, f) {
+ const t = String(title || '').toLowerCase();
+ const words = cleanName(f.name).toLowerCase().split(' ').filter(w => w.length > 2);
+ let s = 0;
+ words.forEach(w => { if (t.indexOf(w) >= 0) s += 1; });
+ if (f.number && t.indexOf(String(f.number)) >= 0) s += 2;
+ if (t.indexOf('funko') >= 0) s += 1;
+ if (f.series && t.indexOf(String(f.series).toLowerCase()) >= 0) s += 1;
+ return s;
+}
+
+async function bingImages(f) {
+ const u = 'https://www.bing.com/images/async?q=' + encodeURIComponent(searchQuery(f)) + '&first=0&count=40&adlt=off';
  const r = await fetch('/api/img?u=' + encodeURIComponent(u));
  if (!r.ok) throw new Error('Photo search answered ' + r.status + '.');
  const html = await r.text();
- const out = [], seen = new Set();
+ const list = [], seen = new Set();
  const re = /\sm="(\{.*?\})"/g;
  let m;
- while ((m = re.exec(html)) && out.length < 24) {
+ while ((m = re.exec(html)) && list.length < 40) {
   try {
    const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
-   if (j.turl && !seen.has(j.turl)) { seen.add(j.turl); out.push(j.turl); }
+   if (j.turl && !seen.has(j.turl)) { seen.add(j.turl); list.push({ u: j.turl, s: scoreTitle((j.t || '') + ' ' + (j.desc || ''), f), i: list.length }); }
   } catch (e) {}
  }
- if (!out.length) throw new Error('No photos came back from the search.');
- return out;
+ if (!list.length) throw new Error('No photos came back from the search.');
+ list.sort((a, b) => (b.s - a.s) || (a.i - b.i));
+ return list.slice(0, 24).map(x => x.u);
 }
 
 async function openPicker() {
@@ -175,27 +194,27 @@ async function openPicker() {
  working('Searching for photos\u2026');
  S.chosen = new Set();
  S.pkErr = '';
- try { S.found = await bingImages(searchQuery(f)); }
+ try { S.found = await bingImages(f); }
  catch (e) { S.found = []; S.pkErr = e.message || 'Photo search failed.'; }
  showPicker();
 }
 
 function pickerFoot() {
- return "<div class='sn-foot'>" +
-  "<button class='btn full' type='button' data-act='pkUse' id='pkUseBtn'>Use Selected (" + S.chosen.size + ")</button>" +
+ return "<button class='btn full' type='button' data-act='pkUse' id='pkUseBtn'>Use Selected (" + S.chosen.size + ")</button>" +
   "<div class='sn-row3'>" +
    "<button class='btn sec' type='button' data-act='webFind'>Open Google</button>" +
    "<button class='btn sec' type='button' data-act='pkAgain'>Search Again</button>" +
    "<button class='btn sec' type='button' data-act='pkBack'>Back</button>" +
-  "</div></div>";
+  "</div>";
 }
 
 function showPicker() {
+ const f = S.read || {};
  const grid = S.found.length ?
-  "<div class='note'>Tap up to 4 photos to attach to this Pop.</div><div class='sn-imgs-grid'>" +
+  "<div class='note'>Results for: " + esc(searchQuery(f)) + "</div><div class='note'>Tap up to 4 photos to attach to this Pop.</div><div class='sn-imgs-grid'>" +
   S.found.map((u, i) => "<img class='sn-pk" + (S.chosen.has(i) ? ' on' : '') + "' data-pk='" + i + "' src='" + esc(u) + "' loading='lazy'>").join('') + "</div>" :
-  "<div class='sn-err'>" + esc(S.pkErr || 'No photos found.') + "</div><div class='note'>You can open Google instead, then use Paste Copied Photo.</div>";
- shell('Pick Photos', grid + pickerFoot());
+  "<div class='sn-err'>" + esc(S.pkErr || 'No photos found.') + "</div><div class='note'>You can open Google instead, then use Paste Photo.</div>";
+ shell('Pick Photos', grid, pickerFoot());
 }
 
 function showBarcodeResult() {
@@ -211,14 +230,13 @@ function showBarcodeResult() {
    "<b style='font-size:16px'>" + esc(r.name) + "</b>" +
    "<div style='color:var(--mut);font-size:13px;margin-top:4px'>#" + esc(r.number) + " \u00b7 " + esc(r.series) + "</div>" +
   "</div>" +
-  imgHtml +
-  "<div class='sn-foot'>" +
-   "<button class='btn full' type='button' data-act='saveBarcode'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
-   "<div class='sn-row3'>" +
-    "<button class='btn sec' type='button' data-act='openPicker'>Find Online</button>" +
-    "<button class='btn sec' type='button' data-act='webFind'>Open Google</button>" +
-    "<button class='btn sec' type='button' data-a='menu'>Cancel</button>" +
-   "</div></div>");
+  imgHtml,
+  "<button class='btn full' type='button' data-act='saveBarcode'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
+  "<div class='sn-row3'>" +
+   "<button class='btn sec' type='button' data-act='openPicker'>Find Online</button>" +
+   "<button class='btn sec' type='button' data-act='webFind'>Open Google</button>" +
+   "<button class='btn sec' type='button' data-a='menu'>Cancel</button>" +
+  "</div>");
 }
 
 function showIdentifiedResult(msg) {
@@ -237,14 +255,13 @@ function showIdentifiedResult(msg) {
    "<label>Type<input id='snEditType' value='" + esc(r.type || 'COMMON') + "'></label>" +
    "<label>Notes<input id='snEditNotes' value='" + esc(r.notes || '') + "'></label>" +
   "</div>" +
-  extra +
-  "<div class='sn-foot'>" +
-   "<button class='btn full' type='button' data-act='savePop'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
-   "<div class='sn-row3'>" +
-    "<button class='btn sec' type='button' data-act='openPicker'>Find Online</button>" +
-    "<button class='btn sec' type='button' data-act='pastePhoto'>Paste Photo</button>" +
-    "<button class='btn sec' type='button' data-a='menu'>Cancel</button>" +
-   "</div></div>");
+  extra,
+  "<button class='btn full' type='button' data-act='savePop'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
+  "<div class='sn-row3'>" +
+   "<button class='btn sec' type='button' data-act='openPicker'>Find Online</button>" +
+   "<button class='btn sec' type='button' data-act='pastePhoto'>Paste Photo</button>" +
+   "<button class='btn sec' type='button' data-a='menu'>Cancel</button>" +
+  "</div>");
 }
 
 async function toData(u) {
@@ -322,6 +339,8 @@ function onClick(e) {
  if (w) {
   S.want = w.dataset.w === '1';
   dlg().querySelectorAll('.sn-seg button').forEach(b => b.classList.toggle('on', (b.dataset.w === '1') === S.want));
+  const sb = dlg().querySelector('[data-act="savePop"],[data-act="saveBarcode"]');
+  if (sb) sb.textContent = 'Add To ' + (S.want ? 'Wishlist' : 'Collection');
   return;
  }
  const pk = t.closest('.sn-pk');
@@ -352,7 +371,7 @@ function onClick(e) {
  if (act) {
   const k = act.dataset.act;
   if (k === 'webFind') {
-   openGoogle(currentFields());
+   openGoogle(S.from === 'review' && !g('snEditName') ? S.read : currentFields());
   } else if (k === 'openPicker') {
    openPicker();
   } else if (k === 'pkAgain') {
