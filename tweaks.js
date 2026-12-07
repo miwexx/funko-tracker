@@ -1,5 +1,5 @@
 (()=>{
-const TW_VER='2026-12-06.8';
+const TW_VER='2026-12-06.9';
 const AWAY_MS=5*60*1000;
 const g=id=>document.getElementById(id);
 let hiddenAt=0,lastY=0;
@@ -104,14 +104,12 @@ function decorateEdit(src,forceNew){
   <label>Status<select id='x_status'><option value='own'>Owned</option><option value='want'>Wanted (Wishlist)</option></select></label>
   <div class='row'><label>Price Paid ($)<input id='x_paid' inputmode='decimal'></label><label>Date Bought<input id='x_bought' type='date'></label></div>
   <div class='row'><label>Bought At<input id='x_store' autocomplete='off'></label><label>Condition<select id='x_cond'>${co.map(c=>`<option value='${c}'>${c||'Not Set'}</option>`).join('')}</select></label></div>
-  <label>Barcode (Optional)<input id='x_upc' inputmode='numeric' autocomplete='off'></label>
   <div id='x_gain' class='note' style='margin-top:6px'></div></div>`);
  g('x_status').value=x.status==='want'?'want':'own';
  g('x_paid').value=x.paid==null?'':x.paid;
  g('x_bought').value=x.bought||'';
  g('x_store').value=x.store||'';
  g('x_cond').value=co.includes(x.cond)?x.cond:'';
- g('x_upc').value=x.upc||'';
 
  const gainFn=()=>{
   const e=g('x_gain');if(!e)return;
@@ -174,7 +172,6 @@ function buildShowcase(it){
    <div class='sc-row'><span class='sc-lbl'>Bought At</span><span class='sc-val'>${esc(real.store||'—')}</span></div>
    <div class='sc-row'><span class='sc-lbl'>Condition</span><span class='sc-val'>${esc(real.cond||'—')}</span></div>
    <div class='sc-row'><span class='sc-lbl'>Return / Profit</span><span class='sc-val'>${retHtml}</span></div>
-   ${real.upc?`<div class='sc-row'><span class='sc-lbl'>Barcode</span><span class='sc-val' style='font-family:monospace;font-size:12px'>${esc(real.upc)}</span></div>`:''}
   </div>
 
   <div class='sc-actions'>
@@ -265,7 +262,7 @@ function applyExtras(p){
 document.addEventListener('click',e=>{
  const b=e.target.closest&&e.target.closest('#sv,#svn');
  if(!b||!g('x_status'))return;
- const p={id:cur.id,len:items.length,f:{status:g('x_status').value,paid:num(g('x_paid').value),bought:g('x_bought').value,store:g('x_store').value.trim(),cond:g('x_cond').value,upc:g('x_upc').value.replace(/\\s/g,'')}};
+ const p={id:cur.id,len:items.length,f:{status:g('x_status').value,paid:num(g('x_paid').value),bought:g('x_bought').value,store:g('x_store').value.trim(),cond:g('x_cond').value}};
  setTimeout(()=>applyExtras(p),80);
 },true);
 
@@ -303,8 +300,8 @@ if(g('stats'))new MutationObserver(()=>setTimeout(()=>{fixStats();decorList()},0
 /* ---------- CSV Export Extension ---------- */
 const _csv=(typeof exportCSV==='function');
 if(_csv){try{exportCSV=function(){
- const rows=[['THEME','COLLECTION','FUNKO NAME','NUMBER','TYPE','VALUE','NOTES','STATUS','PRICE PAID','DATE BOUGHT','BOUGHT AT','CONDITION','BARCODE'],
-  ...items.map(i=>[i.theme,i.collection,i.name,i.number,i.type,i.value,i.notes,i.status==='want'?'Wanted':'Owned',i.paid,i.bought,i.store,i.cond,i.upc])];
+ const rows=[['THEME','COLLECTION','FUNKO NAME','NUMBER','TYPE','VALUE','NOTES','STATUS','PRICE PAID','DATE BOUGHT','BOUGHT AT','CONDITION'],
+  ...items.map(i=>[i.theme,i.collection,i.name,i.number,i.type,i.value,i.notes,i.status==='want'?'Wanted':'Owned',i.paid,i.bought,i.store,i.cond])];
  download('funko-collection.csv','\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv');
 }}catch(e){}}
 {const eb=g('expCsv');if(eb)eb.onclick=()=>exportCSV()}
