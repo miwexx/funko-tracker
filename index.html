@@ -12,6 +12,10 @@
 <style>
 input,textarea{font-size:16px}
 #login{background:#0d0b24}
+#login,#login[open]{animation:none!important;transition:none!important;transform:none!important}
+#login::backdrop{background:#0d0b24}
+#lgSkip{display:none!important}
+.lg-tabs button,#lgGo,.lg-link{text-transform:capitalize}
 .lg{height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + 36px) 22px 40px;display:flex;flex-direction:column;align-items:center;background:radial-gradient(circle at 50% -5%,#5b3fd6 0,transparent 55%),radial-gradient(circle at 100% 100%,#ff8a0033 0,transparent 45%),#0d0b24}
 .lg>*{width:100%;max-width:400px}
 .lg [hidden]{display:none!important}
@@ -63,7 +67,7 @@ input,textarea{font-size:16px}
 </div>
 <button class='lg-link' id='lgSkip' type='button'>Skip for now (this device only)</button>
 </div></dialog>
-<script>try{if(!localStorage.getItem('funko_acct')&&!sessionStorage.getItem('funko_skip'))document.getElementById('login').showModal()}catch(e){}</script>
+<script>try{if(!localStorage.getItem('funko_acct'))document.getElementById('login').showModal()}catch(e){}</script>
 <script src='app.js'></script>
 <script src='tweaks.js'></script>
 <script src='home.js'></script>
