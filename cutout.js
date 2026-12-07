@@ -36,6 +36,7 @@ function key(src) {
  return src.length + ':' + h;
 }
 const mkey = src => 'm:' + key(src);
+const rkey = src => 'r:' + key(src);
 
 let have = new Set();
 const ready = keysC().then(k => { have = new Set(k || []); }).catch(() => {});
@@ -57,35 +58,116 @@ async function loadLib() {
  return lib;
 }
 
-function trim(blob) {
+function loadImg(url) {
  return new Promise((ok, no) => {
-  const u = URL.createObjectURL(blob);
   const im = new Image();
-  im.onload = () => {
-   try {
-    const w = im.naturalWidth, h = im.naturalHeight;
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const x = c.getContext('2d', { willReadFrequently: true });
-    x.drawImage(im, 0, 0);
-    const d = x.getImageData(0, 0, w, h).data;
-    let minX = w, minY = h, maxX = -1, maxY = -1, solid = 0;
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-     if (d[(j * w + i) * 4 + 3] > 24) { solid++; if (i < minX) minX = i; if (i > maxX) maxX = i; if (j < minY) minY = j; if (j > maxY) maxY = j; }
-    }
-    URL.revokeObjectURL(u);
-    if (maxX < 0 || solid < w * h * 0.04) { no(new Error('almost nothing left after removal')); return; }
-    const pad = 4, sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad);
-    const sw = Math.min(w, maxX + pad + 1) - sx, sh = Math.min(h, maxY + pad + 1) - sy;
-    const o = document.createElement('canvas');
-    o.width = sw; o.height = sh;
-    o.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
-    o.toBlob(b => b ? ok(b) : no(new Error('could not save cutout')), 'image/png');
-   } catch (e) { URL.revokeObjectURL(u); no(e); }
-  };
-  im.onerror = () => { URL.revokeObjectURL(u); no(new Error('could not read result')); };
-  im.src = u;
+  im.onload = () => ok(im);
+  im.onerror = () => no(new Error('could not read image'));
+  im.src = url;
  });
+}
+
+function morph(m, w, h, r, dil) {
+ const out = new Uint8Array(w * h), tmp = new Uint8Array(w * h);
+ const pre = new Int32Array(Math.max(w, h) + 1);
+ const test = v => dil ? v > 0 : v === 0;
+ for (let y = 0; y < h; y++) {
+  pre[0] = 0;
+  for (let x = 0; x < w; x++) { const v = m[y * w + x]; pre[x + 1] = pre[x] + (dil ? v : 1 - v); }
+  for (let x = 0; x < w; x++) {
+   const a = Math.max(0, x - r), b = Math.min(w, x + r + 1);
+   tmp[y * w + x] = test(pre[b] - pre[a]) ? 1 : 0;
+  }
+ }
+ for (let x = 0; x < w; x++) {
+  pre[0] = 0;
+  for (let y = 0; y < h; y++) { const v = tmp[y * w + x]; pre[y + 1] = pre[y] + (dil ? v : 1 - v); }
+  for (let y = 0; y < h; y++) {
+   const a = Math.max(0, y - r), b = Math.min(h, y + r + 1);
+   out[y * w + x] = test(pre[b] - pre[a]) ? 1 : 0;
+  }
+ }
+ return out;
+}
+
+function fillHoles(m, w, h) {
+ const seen = new Uint8Array(w * h), stack = [];
+ const push = q => { if (!seen[q] && !m[q]) { seen[q] = 1; stack.push(q); } };
+ for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+ for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+ while (stack.length) {
+  const q = stack.pop(), x = q % w, y = (q - x) / w;
+  if (x > 0) push(q - 1);
+  if (x < w - 1) push(q + 1);
+  if (y > 0) push(q - w);
+  if (y < h - 1) push(q + w);
+ }
+ const out = new Uint8Array(w * h);
+ for (let q = 0; q < w * h; q++) out[q] = (m[q] || !seen[q]) ? 1 : 0;
+ return out;
+}
+
+function dropSpecks(m, w, h, minFrac) {
+ const lab = new Uint8Array(w * h), out = new Uint8Array(w * h);
+ const minA = Math.max(30, Math.round(w * h * minFrac));
+ for (let s = 0; s < w * h; s++) {
+  if (!m[s] || lab[s]) continue;
+  const comp = [s], stack = [s];
+  lab[s] = 1;
+  while (stack.length) {
+   const q = stack.pop(), x = q % w, y = (q - x) / w;
+   const nb = [];
+   if (x > 0) nb.push(q - 1);
+   if (x < w - 1) nb.push(q + 1);
+   if (y > 0) nb.push(q - w);
+   if (y < h - 1) nb.push(q + w);
+   for (const n of nb) if (m[n] && !lab[n]) { lab[n] = 1; stack.push(n); comp.push(n); }
+  }
+  if (comp.length >= minA) for (const q of comp) out[q] = 1;
+ }
+ return out;
+}
+
+async function repair(srcUrl, outBlob) {
+ const A = await loadImg(srcUrl);
+ const ou = URL.createObjectURL(outBlob);
+ let B;
+ try { B = await loadImg(ou); } finally { URL.revokeObjectURL(ou); }
+ const w = A.naturalWidth, h = A.naturalHeight;
+ const ca = document.createElement('canvas');
+ ca.width = w; ca.height = h;
+ const xa = ca.getContext('2d', { willReadFrequently: true });
+ xa.drawImage(A, 0, 0);
+ const pa = xa.getImageData(0, 0, w, h);
+ const cb = document.createElement('canvas');
+ cb.width = w; cb.height = h;
+ const xb = cb.getContext('2d', { willReadFrequently: true });
+ xb.drawImage(B, 0, 0, w, h);
+ const pb = xb.getImageData(0, 0, w, h).data;
+ let m = new Uint8Array(w * h);
+ for (let q = 0; q < w * h; q++) m[q] = pb[q * 4 + 3] > 80 ? 1 : 0;
+ const r = Math.max(4, Math.round(Math.max(w, h) * 0.035));
+ m = morph(morph(m, w, h, r, true), w, h, r, false);
+ m = fillHoles(m, w, h);
+ m = dropSpecks(m, w, h, 0.01);
+ m = morph(m, w, h, 1, false);
+ const d = pa.data;
+ let minX = w, minY = h, maxX = -1, maxY = -1, solid = 0;
+ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  const q = y * w + x;
+  if (m[q]) {
+   d[q * 4 + 3] = 255; solid++;
+   if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+  } else d[q * 4 + 3] = 0;
+ }
+ if (maxX < 0 || solid < w * h * 0.04) throw new Error('almost nothing left after removal');
+ xa.putImageData(pa, 0, 0);
+ const pad = 4, sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad);
+ const sw = Math.min(w, maxX + pad + 1) - sx, sh = Math.min(h, maxY + pad + 1) - sy;
+ const o = document.createElement('canvas');
+ o.width = sw; o.height = sh;
+ o.getContext('2d').drawImage(ca, sx, sy, sw, sh, 0, 0, sw, sh);
+ return new Promise((ok, no) => o.toBlob(b => b ? ok(b) : no(new Error('could not save cutout')), 'image/png'));
 }
 
 let running = false, stopFlag = false;
@@ -97,9 +179,9 @@ function info() {
  const e = g('cutInfo');
  if (!e) return;
  const wp = withPhoto();
- const done = wp.filter(i => have.has(mkey(i.photo))).length;
- const old = wp.filter(i => !have.has(mkey(i.photo)) && have.has(key(i.photo))).length;
- e.textContent = wp.length + ' Pops have a photo \u00b7 ' + done + ' done with the better model \u00b7 ' + (wp.length - done) + ' left' + (old ? ' (' + old + ' still use an older, lower quality cutout)' : '') + '.';
+ const done = wp.filter(i => have.has(rkey(i.photo))).length;
+ const old = wp.filter(i => !have.has(rkey(i.photo)) && (have.has(mkey(i.photo)) || have.has(key(i.photo)))).length;
+ e.textContent = wp.length + ' Pops have a photo \u00b7 ' + done + ' done with the repair version \u00b7 ' + (wp.length - done) + ' left' + (old ? ' (' + old + ' still show an older cutout)' : '') + '.';
 }
 function setRunning(on) {
  running = on;
@@ -112,7 +194,7 @@ async function run(limit) {
  if (running) return;
  await ready;
  stopFlag = false;
- const todo = withPhoto().filter(i => !have.has(mkey(i.photo)) && !failed.has(i.id)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+ const todo = withPhoto().filter(i => !have.has(rkey(i.photo)) && !failed.has(i.id)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
  const list = limit ? todo.slice(0, limit) : todo;
  if (!list.length) { msg('Nothing to do. Every Pop with a photo is done, or the rest failed earlier.'); return; }
  setRunning(true);
@@ -131,7 +213,7 @@ async function run(limit) {
  for (let n = 0; n < list.length; n++) {
   if (stopFlag) break;
   const it = list[n];
-  msg('Working: ' + (n + 1) + ' of ' + list.length + ' \u00b7 ' + (it.name || 'Pop') + (n === 0 ? ' (first one is slow while the bigger model downloads, about 80 MB)' : ''));
+  msg('Working: ' + (n + 1) + ' of ' + list.length + ' \u00b7 ' + (it.name || 'Pop'));
   const t0 = performance.now();
   try {
    const src = it.photo;
@@ -141,8 +223,8 @@ async function run(limit) {
     output: { format: 'image/png' },
     progress: (k, cur, tot) => { if (n === 0 && tot) msg('Downloading model: ' + Math.round(cur / tot * 100) + '%'); }
    });
-   const cut = await trim(out);
-   const k = mkey(src);
+   const cut = await repair(src, out);
+   const k = rkey(src);
    await putC(k, cut);
    have.add(k);
    urls.delete(k);
@@ -167,7 +249,7 @@ function showLabel() { return 'Show Cutouts On Details Page: ' + (showOn() ? 'On
 function addCard() {
  const pad = document.querySelector('#settings .pad');
  if (!pad || g('cutCard')) return;
- pad.insertAdjacentHTML('beforeend', "<div class='card' id='cutCard'><b>Remove Backgrounds (Test)</b><div class='note' style='margin:6px 0'>Uses an AI tool that runs on this phone to cut each Pop out of its white background. This version uses the better, larger model (about 80 MB download the first time). Your saved photos are never changed. Cutouts are kept on this device only and do not sync. Use Wi-Fi, plug in the phone and keep this screen open.</div><div id='cutInfo' class='note'></div><button type='button' class='btn sec full' id='cutTest'>Test On Next 10 Pops</button><button type='button' class='btn sec full' id='cutAll'>Run On All Pops</button><button type='button' class='btn sec full' id='cutStop' hidden>Stop</button><button type='button' class='btn sec full' id='cutShow'></button><button type='button' class='btn sec full' id='cutClear'>Delete All Cutouts</button><div id='cutMsg' class='note' style='margin-top:8px'></div></div>");
+ pad.insertAdjacentHTML('beforeend', "<div class='card' id='cutCard'><b>Remove Backgrounds (Test)</b><div class='note' style='margin:6px 0'>Uses an AI tool that runs on this phone to cut each Pop out of its white background, then repairs gaps using your original photo. Your saved photos are never changed. Cutouts are kept on this device only and do not sync. Use Wi-Fi, plug in the phone and keep this screen open.</div><div id='cutInfo' class='note'></div><button type='button' class='btn sec full' id='cutTest'>Test On Next 10 Pops</button><button type='button' class='btn sec full' id='cutAll'>Run On All Pops</button><button type='button' class='btn sec full' id='cutStop' hidden>Stop</button><button type='button' class='btn sec full' id='cutShow'></button><button type='button' class='btn sec full' id='cutClear'>Delete All Cutouts</button><div id='cutMsg' class='note' style='margin-top:8px'></div></div>");
  g('cutShow').textContent = showLabel();
  g('cutTest').addEventListener('click', () => run(10));
  g('cutAll').addEventListener('click', () => run(0));
@@ -198,7 +280,7 @@ function scan() {
   const src = img.getAttribute('src');
   if (!src || !/^data:/.test(src)) return;
   img.dataset.cut = '1';
-  const k = have.has(mkey(src)) ? mkey(src) : (have.has(key(src)) ? key(src) : null);
+  const k = [rkey(src), mkey(src), key(src)].find(x => have.has(x));
   if (!k) return;
   urlFor(k).then(u => { if (u && img.isConnected) { img.src = u; img.classList.remove('jpg'); } }).catch(() => {});
  });
