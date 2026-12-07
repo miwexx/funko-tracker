@@ -62,8 +62,9 @@ function dlg() {
  d.addEventListener('change', onChange);
  return d;
 }
-function shell(title, body, foot) {
- dlg().innerHTML = "<div class='sheet'><div class='sh'><button class='back' data-back type='button'>\u2039 Back</button><b>" + title + "</b><span class='sp'></span></div><div class='pad'>" + body + "</div>" + (foot ? "<div class='sn-foot'>" + foot + "</div>" : '') + "</div>";
+function shell(title, body, foot, backAct) {
+ const back = backAct ? "<button class='back' data-act='" + backAct + "' type='button'>\u2039 Back</button>" : "<button class='back' data-back type='button'>\u2039 Back</button>";
+ dlg().innerHTML = "<div class='sheet'><div class='sh'>" + back + "<b>" + title + "</b><span class='sp'></span></div><div class='pad'>" + body + "</div>" + (foot ? "<div class='sn-foot'>" + foot + "</div>" : '') + "</div>";
 }
 const seg = () => "<div class='sn-seg'><button type='button' data-w='0' class='" + (S.want ? '' : 'on') + "'>Add To Collection</button><button type='button' data-w='1' class='" + (S.want ? 'on' : '') + "'>Add To Wishlist</button></div>";
 
@@ -157,34 +158,44 @@ function openGoogle(f) {
  window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(searchQuery(f)), '_blank');
 }
 
-function scoreTitle(title, f) {
- const t = String(title || '').toLowerCase();
- const words = cleanName(f.name).toLowerCase().split(' ').filter(w => w.length > 2);
- let s = 0;
- words.forEach(w => { if (t.indexOf(w) >= 0) s += 1; });
- if (f.number && t.indexOf(String(f.number)) >= 0) s += 2;
- if (t.indexOf('funko') >= 0) s += 1;
- if (f.series && t.indexOf(String(f.series).toLowerCase()) >= 0) s += 1;
- return s;
+async function googleImages(f) {
+ const u = 'https://www.google.com/search?tbm=isch&gbv=1&hl=en&safe=off&q=' + encodeURIComponent(searchQuery(f));
+ const r = await fetch('/api/img?u=' + encodeURIComponent(u));
+ if (!r.ok) throw new Error('Google answered ' + r.status + '.');
+ const html = await r.text();
+ const out = [], seen = new Set();
+ const re = /src="(https:\/\/encrypted-tbn\d\.gstatic\.com\/images\?[^"]+)"/g;
+ let m;
+ while ((m = re.exec(html)) && out.length < 24) {
+  const u2 = m[1].replace(/&amp;/g, '&');
+  if (!seen.has(u2)) { seen.add(u2); out.push(u2); }
+ }
+ if (!out.length) throw new Error('Google returned no photos.');
+ return out;
 }
 
 async function bingImages(f) {
- const u = 'https://www.bing.com/images/async?q=' + encodeURIComponent(searchQuery(f)) + '&first=0&count=40&adlt=off';
+ const u = 'https://www.bing.com/images/async?q=' + encodeURIComponent(searchQuery(f)) + '&first=0&count=30&adlt=off';
  const r = await fetch('/api/img?u=' + encodeURIComponent(u));
- if (!r.ok) throw new Error('Photo search answered ' + r.status + '.');
+ if (!r.ok) throw new Error('Bing answered ' + r.status + '.');
  const html = await r.text();
- const list = [], seen = new Set();
+ const out = [], seen = new Set();
  const re = /\sm="(\{.*?\})"/g;
  let m;
- while ((m = re.exec(html)) && list.length < 40) {
+ while ((m = re.exec(html)) && out.length < 24) {
   try {
    const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
-   if (j.turl && !seen.has(j.turl)) { seen.add(j.turl); list.push({ u: j.turl, s: scoreTitle((j.t || '') + ' ' + (j.desc || ''), f), i: list.length }); }
+   if (j.turl && !seen.has(j.turl)) { seen.add(j.turl); out.push(j.turl); }
   } catch (e) {}
  }
- if (!list.length) throw new Error('No photos came back from the search.');
- list.sort((a, b) => (b.s - a.s) || (a.i - b.i));
- return list.slice(0, 24).map(x => x.u);
+ if (!out.length) throw new Error('Bing returned no photos.');
+ return out;
+}
+
+async function searchImages(f) {
+ let first = '';
+ try { return await googleImages(f); } catch (e) { first = e.message || 'Google failed.'; }
+ try { return await bingImages(f); } catch (e) { throw new Error(first + ' ' + (e.message || '')); }
 }
 
 async function openPicker() {
@@ -194,7 +205,7 @@ async function openPicker() {
  working('Searching for photos\u2026');
  S.chosen = new Set();
  S.pkErr = '';
- try { S.found = await bingImages(f); }
+ try { S.found = await searchImages(f); }
  catch (e) { S.found = []; S.pkErr = e.message || 'Photo search failed.'; }
  showPicker();
 }
@@ -214,7 +225,7 @@ function showPicker() {
   "<div class='note'>Results for: " + esc(searchQuery(f)) + "</div><div class='note'>Tap up to 4 photos to attach to this Pop.</div><div class='sn-imgs-grid'>" +
   S.found.map((u, i) => "<img class='sn-pk" + (S.chosen.has(i) ? ' on' : '') + "' data-pk='" + i + "' src='" + esc(u) + "' loading='lazy'>").join('') + "</div>" :
   "<div class='sn-err'>" + esc(S.pkErr || 'No photos found.') + "</div><div class='note'>You can open Google instead, then use Paste Photo.</div>";
- shell('Pick Photos', grid, pickerFoot());
+ shell('Pick Photos', grid, pickerFoot(), 'pkBack');
 }
 
 function showBarcodeResult() {
