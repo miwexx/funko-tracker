@@ -6,24 +6,29 @@ body{background:var(--bg)!important}
 #stats{display:none!important}
 #add{display:none!important}
 #sub{display:none!important}
-.top{padding-bottom:12px}
+.top{padding-bottom:8px}
 .filters #x_fstat{display:none}
 #gear,#infoBtn{display:flex;align-items:center;justify-content:center;padding:0;line-height:1}
 #gear svg{width:22px;height:22px;display:block}
-#home{padding:2px 14px 6px}
+#home{padding:0 14px 4px}
 #home button{-webkit-tap-highlight-color:transparent;outline:none}
-.hm-hero{display:flex;align-items:center;gap:14px;background:linear-gradient(135deg,rgba(255,183,3,.14),rgba(255,255,255,.05) 55%);border:1px solid rgba(255,183,3,.28);border-radius:24px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+
+/* Shared gold gradient look */
+.hm-hero,.item,.card,.sc-table,.hm-act button:not(.on){background:linear-gradient(135deg,rgba(255,183,3,.13),rgba(255,255,255,.04) 58%);border:1px solid rgba(255,183,3,.22)}
+.item,.card,.sc-table{box-shadow:0 6px 18px rgba(0,0,0,.18)}
+
+.hm-hero{display:flex;align-items:center;gap:12px;border-radius:20px;padding:11px 14px;box-shadow:0 8px 24px rgba(0,0,0,.25);border-color:rgba(255,183,3,.3)}
 .hm-main{flex:1;min-width:0}
-.hm-lbl{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--mut)}
-.hm-big{font-size:clamp(26px,8.4vw,36px);font-weight:800;color:#fff;line-height:1.1;margin:6px 0 0;white-space:nowrap;letter-spacing:-.5px}
-.hm-side{flex:none;width:108px;display:flex;flex-direction:column;gap:8px}
-.hm-stat{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 12px;min-width:0}
-.hm-stat b{display:block;font-size:20px;line-height:1.1;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hm-stat span{display:block;margin-top:2px;font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--ac)}
-.hm-sec{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:16px 4px 8px}
+.hm-lbl{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--mut)}
+.hm-big{font-size:clamp(23px,7.2vw,31px);font-weight:800;color:#fff;line-height:1.1;margin:3px 0 0;white-space:nowrap;letter-spacing:-.5px}
+.hm-side{flex:none;width:96px;display:flex;flex-direction:column;gap:6px}
+.hm-stat{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:5px 10px;min-width:0}
+.hm-stat b{display:block;font-size:17px;line-height:1.1;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm-stat span{display:block;margin-top:1px;font-size:9px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--ac)}
+.hm-sec{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:13px 4px 7px}
 .hm-act{display:flex;gap:8px}
-.hm-act button{flex:1;min-width:0;min-height:78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 2px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:#fff;font-weight:700;font-size:11px;line-height:1.15;text-align:center}
-.hm-act button i{font-style:normal;font-size:21px;line-height:1;height:24px;display:flex;align-items:center;justify-content:center}
+.hm-act button{flex:1;min-width:0;min-height:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:7px 2px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:#fff;font-weight:700;font-size:11px;line-height:1.15;text-align:center}
+.hm-act button i{font-style:normal;font-size:20px;line-height:1;height:22px;display:flex;align-items:center;justify-content:center}
 .hm-act button small{font-size:10px;font-weight:600;color:var(--mut)}
 .hm-act button.on{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;border-color:transparent}
 .hm-act button.on small{color:#1a1100}
