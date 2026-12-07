@@ -25,12 +25,13 @@ body{touch-action:pan-y}
 #list.grid .item .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #list.grid .item .chips{display:none}
 #list.grid .item .hm-why{display:none}
-body.hp-az #list:not(.grid) .item{padding-right:40px}
+body.hp-az #list:not(.grid) .item{padding-right:52px}
 body.hp-az #list.grid .item{padding-right:8px}
-#hpAz{position:fixed;right:max(6px,env(safe-area-inset-right));top:120px;bottom:calc(env(safe-area-inset-bottom) + 90px);width:24px;z-index:40;display:none;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;border-radius:12px;background:rgba(10,8,40,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#hpAz span{font-size:10px;line-height:1;font-weight:700;color:var(--ac);width:22px;text-align:center;pointer-events:none}
+#hpAz{position:fixed;right:0;top:120px;bottom:calc(env(safe-area-inset-bottom) + 90px);width:52px;z-index:50;display:none;justify-content:flex-end;align-items:stretch;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#hpAz .in{width:32px;margin-right:max(6px,env(safe-area-inset-right));display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;border-radius:14px;background:rgba(10,8,40,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line);pointer-events:none}
+#hpAz span{font-size:11px;line-height:1;font-weight:700;color:var(--ac);width:26px;text-align:center}
 #hpAz span.off{color:rgba(255,255,255,.22)}
-#hpBub{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:41;display:none;width:76px;height:76px;border-radius:20px;background:rgba(10,8,40,.85);border:1px solid var(--ac);color:var(--ac);font-size:40px;font-weight:800;align-items:center;justify-content:center;pointer-events:none}
+#hpBub{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:51;display:none;width:76px;height:76px;border-radius:20px;background:rgba(10,8,40,.85);border:1px solid var(--ac);color:var(--ac);font-size:40px;font-weight:800;align-items:center;justify-content:center;pointer-events:none}
 #hpUp{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom) + 22px);z-index:25;display:none;align-items:center;gap:6px;padding:12px 16px;border:0;border-radius:999px;background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;font-weight:800;font-size:14px;box-shadow:0 8px 22px rgba(0,0,0,.45)}
 #fltDlg .pad{padding-bottom:30px}
 #fltDlg label select{margin-top:6px}
@@ -68,7 +69,7 @@ document.body.appendChild(up);
 
 const az = document.createElement('div');
 az.id = 'hpAz';
-az.innerHTML = L.map(c => `<span data-l='${c}'>${c}</span>`).join('');
+az.innerHTML = `<div class='in'>` + L.map(c => `<span data-l='${c}'>${c}</span>`).join('') + `</div>`;
 document.body.appendChild(az);
 const bub = document.createElement('div');
 bub.id = 'hpBub';
@@ -202,12 +203,9 @@ function step() {
 const inAz = (x, y) => {
  if (az.style.display === 'none' || document.querySelector('dialog[open]')) return false;
  const r = az.getBoundingClientRect();
- return x >= r.left - 24 && x <= window.innerWidth && y >= r.top && y <= r.bottom;
+ return x >= r.left - 8 && y >= r.top && y <= r.bottom;
 };
-document.addEventListener('touchstart', e => {
- if (e.touches.length !== 1) return;
- const p = e.touches[0];
- if (!inAz(p.clientX, p.clientY)) return;
+function begin(e, p) {
  e.preventDefault();
  e.stopImmediatePropagation();
  azOn = true; curL = null;
@@ -215,6 +213,12 @@ document.addEventListener('touchstart', e => {
  step();
  clearInterval(timer);
  timer = setInterval(step, 140);
+}
+document.addEventListener('touchstart', e => {
+ if (e.touches.length !== 1) return;
+ const p = e.touches[0];
+ if (!inAz(p.clientX, p.clientY)) return;
+ begin(e, p);
 }, { capture: true, passive: false });
 document.addEventListener('touchmove', e => {
  if (!azOn) return;
