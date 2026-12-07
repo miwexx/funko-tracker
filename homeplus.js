@@ -1,11 +1,10 @@
 (() => {
 const g = id => document.getElementById(id);
-const bar = document.querySelector('.bar'), list = g('list'), home = g('home');
+const bar = document.querySelector('.bar'), list = g('list');
 if (!bar || !list) return;
 const LS = (k, d) => localStorage.getItem(k) || d;
 let group = LS('funko_group', 'collection');
 let vmode = LS('funko_view', 'list');
-let Q = '';
 const collapsed = new Set();
 let busy = false;
 
@@ -13,20 +12,14 @@ const st = document.createElement('style');
 st.textContent = `
 html,body{overflow-x:clip;max-width:100vw}
 body{touch-action:pan-y}
-.hm-rec,.hp-qv,.hp-chips{touch-action:pan-x pan-y}
+.hm-rec{touch-action:pan-x pan-y}
 .filters{display:none!important}
-.gp-c,.qv-hide{display:none!important}
+.gp-c{display:none!important}
 #hpTop{position:sticky;top:env(safe-area-inset-top);z-index:30;background:var(--bg);padding:4px 0 6px;max-width:100%;overflow:hidden}
 #hpTop .bar{margin-bottom:0;max-width:100%;box-sizing:border-box;flex-wrap:nowrap}
 #hpTop .bar input{min-width:0;flex:1 1 0}
 .hp-btn{flex:none;min-height:44px;padding:0 13px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--tx);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}
 .hp-btn .bd{background:var(--ac);color:#1a1100;border-radius:999px;font-size:11px;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 5px}
-.hp-qv{display:flex;gap:8px;overflow-x:auto;padding:0 2px 6px;scrollbar-width:none}
-.hp-qv::-webkit-scrollbar{display:none}
-.hp-qv button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:14px;padding:9px 14px;font-weight:700;font-size:13px;text-align:left}
-.hp-qv button small{display:block;font-size:11px;color:var(--mut);font-weight:600;margin-top:1px}
-.hp-qv button.on{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100;border-color:transparent}
-.hp-qv button.on small{color:#1a1100}
 .gp-h{display:flex;align-items:center;gap:8px;margin:16px 4px 6px;font-size:12px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--ac);grid-column:1/-1}
 .gp-h .gn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gp-h .gc{flex:none;background:rgba(255,255,255,.1);color:var(--mut);border-radius:999px;padding:1px 8px;font-size:11px}
@@ -76,9 +69,6 @@ gsel.innerHTML = `<option value='collection'>By Collection</option><option value
 gsel.value = group;
 fld('Group List', gsel);
 
-const act = home && home.querySelector('.hm-act');
-if (act) act.insertAdjacentHTML('afterend', `<div class='hm-sec' id='hpQvSec'>Quick Views</div><div class='hp-qv' id='hpQv'><button type='button' data-q='nophoto'>No Photo<small>0</small></button><button type='button' data-q='chase'>Chase<small>0</small></button><button type='button' data-q='top5'>Top 5 Value<small>5</small></button></div>`);
-
 const up = document.createElement('button');
 up.id = 'hpUp';
 up.type = 'button';
@@ -86,8 +76,7 @@ up.innerHTML = '\u2191 Top';
 document.body.appendChild(up);
 
 const barOn = () => bar.style.display !== 'none';
-const owned = () => items.filter(i => i.status !== 'want');
-const vis = el => el.style.display !== 'none' && !el.classList.contains('qv-hide');
+const vis = el => el.style.display !== 'none';
 const noGroup = k => /^No (Collection|Theme)$/.test(k);
 
 function upVis() {
@@ -105,29 +94,6 @@ function setView() {
  if (b) b.textContent = vmode === 'grid' ? '\u2630' : '\u25a6';
 }
 
-function applyQV() {
- const map = new Map(items.map(i => [i.id, i]));
- const top5 = new Set(owned().sort((a, b) => val(b) - val(a)).slice(0, 5).map(i => i.id));
- list.querySelectorAll(':scope > .item').forEach(el => {
-  const it = map.get(el.dataset.id);
-  let ok = true;
-  if (Q === 'nophoto') ok = !!it && !it.photo;
-  else if (Q === 'chase') ok = !!it && isChase(it);
-  else if (Q === 'top5') ok = !!it && top5.has(it.id);
-  el.classList.toggle('qv-hide', !ok);
- });
-}
-
-function buildQV() {
- const own = owned();
- const c = { nophoto: own.filter(i => !i.photo).length, chase: own.filter(isChase).length, top5: Math.min(5, own.length) };
- document.querySelectorAll('#hpQv button').forEach(b => {
-  const k = b.dataset.q;
-  b.querySelector('small').textContent = c[k];
-  b.classList.toggle('on', Q === k);
- });
-}
-
 function updateBadge() {
  const n = [F.theme, F.collection, F.type].filter(Boolean).length;
  const b = g('hpBd');
@@ -135,20 +101,16 @@ function updateBadge() {
 }
 
 function syncTop() {
- const on = barOn();
- top.style.display = on ? '' : 'none';
- ['hpQvSec', 'hpQv'].forEach(id => { const e = g(id); if (e) e.style.display = on ? '' : 'none'; });
+ top.style.display = barOn() ? '' : 'none';
 }
 
 function post() {
- applyQV();
  list.querySelectorAll(':scope > .gp-h').forEach(h => {
   let n = 0, e = h.nextElementSibling;
   while (e && !e.classList.contains('gp-h')) { if (e.classList.contains('item') && vis(e)) n++; e = e.nextElementSibling; }
   h.querySelector('.gc').textContent = n;
   h.classList.toggle('hide', n === 0);
  });
- buildQV();
  updateBadge();
  syncTop();
  upVis();
@@ -210,11 +172,6 @@ const sched = () => { if (busy) return; cancelAnimationFrame(t); t = requestAnim
 new MutationObserver(sched).observe(list, { childList: true });
 new MutationObserver(() => { syncTop(); }).observe(bar, { attributes: true, attributeFilter: ['style'] });
 
-function scrollToEl(el) {
- if (!el) return;
- window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - ((top.offsetHeight || 60) + 56));
-}
-
 list.addEventListener('click', e => {
  const h = e.target.closest ? e.target.closest('.gp-h') : null;
  if (!h) return;
@@ -226,15 +183,6 @@ list.addEventListener('click', e => {
  while (el && !el.classList.contains('gp-h')) { if (el.classList.contains('item')) el.classList.toggle('gp-c', c); el = el.nextElementSibling; }
 });
 
-const qv = g('hpQv');
-if (qv) qv.addEventListener('click', e => {
- const b = e.target.closest ? e.target.closest('button[data-q]') : null;
- if (!b) return;
- Q = Q === b.dataset.q ? '' : b.dataset.q;
- post();
- if (Q) scrollToEl(list);
-});
-
 g('hpFilter').addEventListener('click', () => { if (!dlg.open) dlg.showModal(); });
 g('hpView').addEventListener('click', () => {
  vmode = vmode === 'grid' ? 'list' : 'grid';
@@ -243,7 +191,6 @@ g('hpView').addEventListener('click', () => {
 });
 g('hpClear').addEventListener('click', () => {
  F.theme = ''; F.collection = ''; F.type = '';
- Q = '';
  const s = g('sort');
  if (s) s.value = 'name';
  render();
