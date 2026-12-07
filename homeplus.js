@@ -16,6 +16,7 @@ body{touch-action:pan-y}
 #hpTop .bar input{min-width:0;flex:1 1 0}
 .hp-btn{flex:none;min-height:44px;padding:0 13px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--tx);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}
 .hp-btn .bd{background:var(--ac);color:#1a1100;border-radius:999px;font-size:11px;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 5px}
+.item .hp-c2{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #list.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #list.grid .item{flex-direction:column;align-items:center;text-align:center;gap:6px;padding:10px 8px;margin:0}
 #list.grid .item .thumb{width:100%;height:120px;object-fit:contain}
@@ -128,6 +129,7 @@ function buildIndex() {
 }
 
 function tidy() {
+ const map = new Map(items.map(i => [i.id, i]));
  list.querySelectorAll(':scope > .item').forEach(el => {
   const s = el.querySelector('.s');
   if (s && !s.dataset.n) {
@@ -135,6 +137,14 @@ function tidy() {
    s.textContent = m ? m[0] : '';
    s.dataset.n = '1';
    s.style.display = s.textContent ? '' : 'none';
+   const it = map.get(el.dataset.id);
+   const c = it && it.collection ? String(it.collection).trim() : '';
+   if (c) {
+    const d = document.createElement('div');
+    d.className = 's hp-c2';
+    d.textContent = c;
+    s.after(d);
+   }
   }
  });
  updateBadge();
