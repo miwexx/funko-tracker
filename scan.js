@@ -1,12 +1,13 @@
 (() => {
 const g = id => document.getElementById(id);
-const S = { want: false, photo: null, read: {}, cands: [], sel: new Set(), imgs: [] };
+const S = { want: false, photo: null, read: {}, cands: [], sel: new Set(), imgs: [], imgOn: false, wiki: [] };
 const st = document.createElement('style');
 st.textContent = `
 .sn-big{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);margin-bottom:10px;cursor:pointer}
 .sn-big i{font-style:normal;font-size:26px;line-height:1;width:34px;text-align:center}
 .sn-big b{display:block;font-size:16px}
 .sn-big span{font-size:12px;color:var(--mut)}
+.sn-big img{width:56px;height:56px;object-fit:contain;border-radius:10px;background:#fff;flex:none}
 .sn-seg{display:flex;background:rgba(0,0,0,.3);border-radius:14px;padding:4px;margin:0 0 14px}
 .sn-seg button{flex:1;border:0;background:none;padding:10px;border-radius:11px;font-weight:700;color:var(--mut)}
 .sn-seg button.on{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100}
@@ -52,7 +53,7 @@ function shell(title, body) {
 const seg = () => "<div class='sn-seg'><button type='button' data-w='0' class='" + (S.want ? '' : 'on') + "'>Add To Collection</button><button type='button' data-w='1' class='" + (S.want ? 'on' : '') + "'>Add To Wishlist</button></div>";
 
 function menu() {
- S.photo = null; S.read = {}; S.cands = []; S.sel = new Set(); S.imgs = [];
+ S.photo = null; S.read = {}; S.cands = []; S.sel = new Set(); S.imgs = []; S.wiki = []; S.imgOn = false;
  shell('Add A Pop', seg() +
   "<button class='sn-big' data-a='cam' type='button'><i>\ud83d\udcf7</i><div><b>Scan With Camera</b><span>Take a photo of the box and I will find the exact Pop.</span></div></button>" +
   "<button class='sn-big' data-a='pick' type='button'><i>\ud83d\uddbc\ufe0f</i><div><b>Choose A Photo</b><span>Pick a picture from your photo library.</span></div></button>" +
@@ -102,6 +103,25 @@ async function scanBarcode(blob) {
  return null;
 }
 
+async function wikiFind(name, number) {
+ const q = String(name || '').trim();
+ if (q.length < 2) return [];
+ try {
+  const d = await api('/api/wiki?q=' + encodeURIComponent(q), null, 15000);
+  const list = d.results || [];
+  const n = String(number || '').replace(/\D/g, '');
+  list.sort((a, b) => ((b.number === n && n ? 1 : 0) - (a.number === n && n ? 1 : 0)));
+  return list;
+ } catch (e) { return []; }
+}
+
+async function findOnline(read) {
+ const list = await wikiFind(read.name, read.number);
+ S.wiki = list;
+ S.imgs = list.filter(x => x.thumb).map(x => x.thumb).slice(0, 6);
+ S.imgOn = false;
+}
+
 async function handleFile(f) {
  try {
   working('Analyzing photo\u2026');
@@ -115,6 +135,8 @@ async function handleFile(f) {
   working('AI reading box front (character, number, stickers)\u2026');
   const res = await api('/api/identify', { method: 'POST', body: JSON.stringify({ image: S.photo }) }, 40000);
   S.read = res.read || {};
+  working('Looking for online photos\u2026');
+  await findOnline(S.read);
   showIdentifiedResult();
  } catch (e) { fail(e.message); }
 }
@@ -133,6 +155,7 @@ async function handleUpc(upc) {
 
   S.read = { name: name || t, number: num, series: res.brand || guessTheme(t), upc: upc };
   S.imgs = res.images || [];
+  S.imgOn = true;
   showBarcodeResult();
  } catch (e) { fail(e.message); }
 }
@@ -165,7 +188,7 @@ async function runSearch(q) {
   return;
  }
  S.photo = null;
- working('Searching for \u201c' + q + '\u201d\u2026');
+ working('Searching online for \u201c' + q + '\u201d\u2026');
  try {
   const numM = /#?(\d{2,5})\b/.exec(q);
   const num = numM ? numM[1] : '';
@@ -173,15 +196,35 @@ async function runSearch(q) {
   if (num) name = name.replace(new RegExp('#?' + num), '').trim();
   name = name.replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
   S.read = { name: name || q, number: num, series: guessTheme(q) };
-  showIdentifiedResult();
+  const list = await wikiFind(S.read.name, num);
+  S.wiki = list;
+  if (list.length) showWikiResults(q);
+  else { S.imgs = []; showIdentifiedResult('No online match found. Edit the details below or save as typed.'); }
  } catch (e) { fail(e.message); }
 }
 
-function showIdentifiedResult() {
+function showWikiResults(q) {
+ const rows = S.wiki.map((x, i) =>
+  "<button class='sn-big' data-wk='" + i + "' type='button'>" +
+  (x.thumb ? "<img src='" + esc(x.thumb) + "' loading='lazy'>" : "<i>\ud83d\udce6</i>") +
+  "<div><b>" + esc(x.title) + "</b><span>" + esc([x.number ? '#' + x.number : '', x.series].filter(Boolean).join(' \u00b7 ') || 'Tap to use') + "</span></div></button>").join('');
+ shell('Pick The Match', "<div class='note'>Results for \u201c" + esc(q) + "\u201d. Tap the right Pop.</div><div style='height:10px'></div>" + rows +
+  "<button class='btn sec full' type='button' data-act='useTyped'>None Of These \u2014 Use What I Typed</button>" +
+  "<button class='btn sec full' type='button' data-a='find'>Search Again</button>");
+}
+
+function imgGrid() {
+ if (!S.imgs.length) return "<div class='note'>No online photos found.</div>";
+ return "<div class='note'>Online photos. Tap to include:</div><div class='sn-imgs-grid'>" +
+  S.imgs.map((u, i) => "<img class='sn-img-pick" + (S.imgOn ? ' on' : '') + "' data-img-idx='" + i + "' src='" + esc(u) + "' loading='lazy'>").join('') + "</div>";
+}
+
+function showIdentifiedResult(msg) {
  const r = S.read || {};
  const chips = [r.name, r.number ? ('#' + r.number) : '', r.series, r.variant].concat(r.stickers || []).filter(Boolean);
  shell('Review Details',
   (S.photo ? "<img class='sn-photo' src='" + S.photo + "'>" : '') +
+  (msg ? "<div class='note'>" + esc(msg) + "</div>" : '') +
   (chips.length ? "<div class='note'>What I found:</div><div class='sn-read'>" + chips.map(x => "<span>" + esc(x) + "</span>").join('') + "</div>" : '') +
   seg() +
   "<div class='card' style='margin:12px 0'>" +
@@ -190,14 +233,30 @@ function showIdentifiedResult() {
    "<label>Series<input id='snEditSeries' value='" + esc(r.series || '') + "'></label>" +
    "<label>Variant / Notes<input id='snEditNotes' value='" + esc([r.variant].concat(r.stickers || []).filter(Boolean).join(' \u00b7 ')) + "'></label>" +
   "</div>" +
+  imgGrid() +
+  "<button class='btn sec full' type='button' data-act='refind'>Find Online Photos</button>" +
   "<div class='sn-foot'>" +
    "<button class='btn full' type='button' data-act='savePop'>Add To " + (S.want ? 'Wishlist' : 'Collection') + "</button>" +
    "<button class='btn sec full' type='button' data-a='menu'>Cancel</button>" +
   "</div>");
 }
 
+async function toData(u) {
+ if (/^data:/.test(u)) return u;
+ try {
+  const r = await fetch('/api/img?u=' + encodeURIComponent(u));
+  if (!r.ok) return u;
+  const b = await r.blob();
+  const d = await readFile(b);
+  return await fitImage(d, 1000);
+ } catch (e) { return u; }
+}
+
 async function saveImportedPop(name, num, series, notes, photoList) {
  working('Saving Pop\u2026');
+ const list = (photoList || []).slice(0, 4);
+ const conv = [];
+ for (const u of list) conv.push(await toData(u));
  const it = Object.assign(blank(), {
   name: name || '(no name)',
   number: String(num || '').replace(/\D/g, ''),
@@ -206,9 +265,9 @@ async function saveImportedPop(name, num, series, notes, photoList) {
   notes: notes || '',
   status: S.want ? 'want' : 'own'
  });
- if (photoList && photoList.length) {
-  it.photo = photoList[0];
-  if (photoList.length > 1) it.photos = photoList.slice(1, 5);
+ if (conv.length) {
+  it.photo = conv[0];
+  if (conv.length > 1) it.photos = conv.slice(1, 4);
  }
  items.push(it);
  await save();
@@ -220,6 +279,15 @@ async function saveImportedPop(name, num, series, notes, photoList) {
  dlg().close();
 }
 
+function pickedImgs() {
+ const out = [];
+ dlg().querySelectorAll('.sn-img-pick.on').forEach(el => {
+  const idx = +el.dataset.imgIdx;
+  if (S.imgs[idx]) out.push(S.imgs[idx]);
+ });
+ return out;
+}
+
 function manual() {
  const w = S.want;
  dlg().close();
@@ -228,6 +296,11 @@ function manual() {
   if (b) b.click();
   if (w) setTimeout(() => { const s = g('x_status'); if (s) { s.value = 'want'; s.dispatchEvent(new Event('input', { bubbles: true })); } }, 80);
  }, 250);
+}
+
+function readEdits() {
+ const v = id => ((g(id) || {}).value || '').trim();
+ return { name: v('snEditName'), number: v('snEditNum'), series: v('snEditSeries'), notes: v('snEditNotes') };
 }
 
 function onClick(e) {
@@ -243,6 +316,19 @@ function onClick(e) {
   imgPick.classList.toggle('on');
   return;
  }
+ const wk = t.closest('[data-wk]');
+ if (wk) {
+  const x = S.wiki[+wk.dataset.wk];
+  if (x) {
+   const num = x.number || S.read.number || '';
+   const nm = String(x.title || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s*#\d+\s*$/, '').trim();
+   S.read = { name: nm || x.title, number: num, series: x.series || S.read.series || guessTheme(x.title) };
+   S.imgs = x.thumb ? [x.thumb] : [];
+   S.imgOn = true;
+   showIdentifiedResult('Picked from the Funko wiki. Check the details, then save.');
+  }
+  return;
+ }
  const a = t.closest('[data-a]');
  if (a) {
   const k = a.dataset.a;
@@ -255,23 +341,27 @@ function onClick(e) {
  }
  const act = t.closest('[data-act]');
  if (act) {
-  if (act.dataset.act === 'search') {
+  const k = act.dataset.act;
+  if (k === 'search') {
    const q = g('snQ');
    runSearch(q ? q.value : '');
-  } else if (act.dataset.act === 'saveBarcode') {
-   const r = S.read || {};
-   const selectedPics = [];
-   dlg().querySelectorAll('.sn-img-pick.on').forEach(el => {
-    const idx = +el.dataset.imgIdx;
-    if (S.imgs[idx]) selectedPics.push(S.imgs[idx]);
+  } else if (k === 'useTyped') {
+   S.imgs = [];
+   showIdentifiedResult();
+  } else if (k === 'refind') {
+   const ed = readEdits();
+   S.read = Object.assign({}, S.read, { name: ed.name, number: ed.number, series: ed.series });
+   working('Looking for online photos\u2026');
+   findOnline(S.read).then(() => {
+    showIdentifiedResult(S.imgs.length ? 'Found online photos below.' : 'No online photos found for that name.');
    });
-   saveImportedPop(r.name, r.number, r.series, r.upc ? 'UPC: ' + r.upc : '', selectedPics);
-  } else if (act.dataset.act === 'savePop') {
-   const nm = (g('snEditName') || {}).value || S.read.name;
-   const num = (g('snEditNum') || {}).value || S.read.number;
-   const ser = (g('snEditSeries') || {}).value || S.read.series;
-   const nts = (g('snEditNotes') || {}).value || '';
-   saveImportedPop(nm, num, ser, nts, S.photo ? [S.photo] : []);
+  } else if (k === 'saveBarcode') {
+   const r = S.read || {};
+   saveImportedPop(r.name, r.number, r.series, r.upc ? 'UPC: ' + r.upc : '', pickedImgs());
+  } else if (k === 'savePop') {
+   const ed = readEdits();
+   const pics = (S.photo ? [S.photo] : []).concat(pickedImgs());
+   saveImportedPop(ed.name || S.read.name, ed.number || S.read.number, ed.series || S.read.series, ed.notes, pics);
   }
  }
 }
