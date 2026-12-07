@@ -25,8 +25,9 @@ body{touch-action:pan-y}
 #list.grid .item .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #list.grid .item .chips{display:none}
 #list.grid .item .hm-why{display:none}
-body.hp-az #list{margin-right:30px}
-#hpAz{position:fixed;right:max(3px,env(safe-area-inset-right));top:120px;bottom:calc(env(safe-area-inset-bottom) + 90px);width:24px;z-index:25;display:none;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
+body.hp-az #list:not(.grid) .item{padding-right:40px}
+body.hp-az #list.grid .item{padding-right:8px}
+#hpAz{position:fixed;right:max(6px,env(safe-area-inset-right));top:120px;bottom:calc(env(safe-area-inset-bottom) + 90px);width:24px;z-index:25;display:none;flex-direction:column;justify-content:space-between;align-items:center;padding:6px 0;border-radius:12px;background:rgba(10,8,40,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none}
 #hpAz span{font-size:10px;line-height:1;font-weight:700;color:var(--ac);width:22px;text-align:center}
 #hpAz span.off{color:rgba(255,255,255,.22)}
 #hpBub{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:26;display:none;width:76px;height:76px;border-radius:20px;background:rgba(10,8,40,.85);border:1px solid var(--ac);color:var(--ac);font-size:40px;font-weight:800;align-items:center;justify-content:center}
