@@ -15,10 +15,11 @@ function hash(s) {
 
 const CUT = new Map();
 let db = null;
+try { indexedDB.deleteDatabase('funko-cuts'); } catch (e) {}
 function openDb() {
  return new Promise(ok => {
   try {
-   const r = indexedDB.open('funko-cuts', 1);
+   const r = indexedDB.open('funko-cuts2', 1);
    r.onupgradeneeded = () => r.result.createObjectStore('c');
    r.onsuccess = () => ok(r.result);
    r.onerror = () => ok(null);
@@ -55,10 +56,26 @@ function dilate(src, W, H, r) {
  }
  return o;
 }
+function blur(m, W, H, r) {
+ const t = new Float32Array(W * H), o = new Float32Array(W * H), k = 2 * r + 1;
+ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  let s = 0;
+  for (let d = -r; d <= r; d++) { const xx = Math.min(W - 1, Math.max(0, x + d)); s += m[y * W + xx]; }
+  t[y * W + x] = s / k;
+ }
+ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  let s = 0;
+  for (let d = -r; d <= r; d++) { const yy = Math.min(H - 1, Math.max(0, y + d)); s += t[yy * W + x]; }
+  o[y * W + x] = s / k;
+ }
+ return o;
+}
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-async function makeCut(src) {
+// returns a PNG data URL, '' when it looks unsafe, or null when the border is not plain enough
+async function makeCut(src, opt) {
  const img = await loadI(src);
- const k = Math.min(1, 460 / Math.max(img.width, img.height));
+ const k = Math.min(1, 560 / Math.max(img.width, img.height));
  const W = Math.max(1, Math.round(img.width * k)), H = Math.max(1, Math.round(img.height * k));
  const c = document.createElement('canvas');
  c.width = W; c.height = H;
@@ -72,19 +89,19 @@ async function makeCut(src) {
   const r = d[p], gg = d[p + 1], b = d[p + 2];
   const mn = Math.min(r, gg, b), mx = Math.max(r, gg, b);
   lum[i] = (r * 77 + gg * 150 + b * 29) >> 8;
-  white[i] = (mn >= 236 && mx - mn <= 24) ? 1 : 0;
+  white[i] = (mn >= opt.T && mx - mn <= 24) ? 1 : 0;
  }
  let bw = 0, bn = 0;
  for (let xx = 0; xx < W; xx++) { bn += 2; bw += white[xx] + white[(H - 1) * W + xx]; }
  for (let yy = 0; yy < H; yy++) { bn += 2; bw += white[yy * W] + white[yy * W + W - 1]; }
- if (bw / bn < 0.9) return '';
+ if (bw / bn < opt.b) return null;
  const bar = new Uint8Array(N);
  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
   const i = y * W + xx;
   let b = !white[i];
   if (!b) {
-   if (xx < W - 1 && Math.abs(lum[i] - lum[i + 1]) > 10) b = true;
-   else if (y < H - 1 && Math.abs(lum[i] - lum[i + W]) > 10) b = true;
+   if (xx < W - 1 && Math.abs(lum[i] - lum[i + 1]) > opt.e) b = true;
+   else if (y < H - 1 && Math.abs(lum[i] - lum[i + W]) > opt.e) b = true;
   }
   if (b) bar[i] = 1;
  }
@@ -134,32 +151,32 @@ async function makeCut(src) {
  let big = 0;
  for (let l = 1; l <= nl; l++) if (sizes[l] > big) big = sizes[l];
  for (let i = 0; i < N; i++) if (!bg[i] && sizes[lab[i]] < big * 0.15) bg[i] = 1;
- let fg = 0, minX = W, minY = H, maxX = -1, maxY = -1;
- for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
-  if (bg[y * W + xx]) continue;
-  fg++;
-  if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (y < minY) minY = y; if (y > maxY) maxY = y;
- }
+ let fg = 0;
+ for (let i = 0; i < N; i++) if (!bg[i]) fg++;
  const frac = fg / N;
  if (frac < 0.05 || frac > 0.92) return '';
  let hit = 0, tot = 0;
  for (let a = 0.35; a <= 0.651; a += 0.15) for (let b = 0.35; b <= 0.651; b += 0.15) { tot++; if (!bg[Math.floor(H * b) * W + Math.floor(W * a)]) hit++; }
  if (hit / tot < 0.6) return '';
+ const m = new Float32Array(N);
+ for (let i = 0; i < N; i++) m[i] = bg[i] ? 0 : 1;
+ const sm = blur(blur(m, W, H, 2), W, H, 2);
+ let minX = W, minY = H, maxX = -1, maxY = -1;
  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
-  const i = y * W + xx, p = i * 4;
-  if (bg[i]) { d[p + 3] = 0; continue; }
-  let s = 0;
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-   const nx = xx + dx, ny = y + dy;
-   if (nx >= 0 && ny >= 0 && nx < W && ny < H && !bg[ny * W + nx]) s += 255;
-  }
-  d[p + 3] = Math.round(s / 9);
+  const i = y * W + xx, a = sstep(0.42, 0.86, sm[i]);
+  d[i * 4 + 3] = Math.round(a * 255);
+  if (a > 0.03) { if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (y < minY) minY = y; if (y > maxY) maxY = y; }
  }
+ if (maxX < 0) return '';
  x.putImageData(id, 0, 0);
  const pad = 3, sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad), sw = Math.min(W, maxX + pad + 1) - sx, sh = Math.min(H, maxY + pad + 1) - sy;
+ const sc = Math.min(1, 440 / Math.max(sw, sh));
  const o = document.createElement('canvas');
- o.width = sw; o.height = sh;
- o.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+ o.width = Math.max(1, Math.round(sw * sc)); o.height = Math.max(1, Math.round(sh * sc));
+ const ox = o.getContext('2d');
+ ox.imageSmoothingEnabled = true;
+ ox.imageSmoothingQuality = 'high';
+ ox.drawImage(c, sx, sy, sw, sh, 0, 0, o.width, o.height);
  return o.toDataURL('image/png');
 }
 
@@ -169,7 +186,11 @@ function ensure(src) {
  if (CUT.has(k)) return Promise.resolve(CUT.get(k) || '');
  if (isPng(src)) return Promise.resolve('');
  if (pend.has(k)) return pend.get(k);
- const p = makeCut(src).catch(() => '').then(v => { put(k, v); pend.delete(k); return v; });
+ const p = (async () => {
+  let v = await makeCut(src, { T: 236, b: 0.9, e: 10 });
+  if (v === null) v = await makeCut(src, { T: 229, b: 0.78, e: 12 });
+  return v || '';
+ })().catch(() => '').then(v => { put(k, v); pend.delete(k); return v; });
  pend.set(k, p);
  return p;
 }
@@ -230,14 +251,16 @@ async function work() {
  working = true;
  try {
   const seen = new Set(), todo = [];
-  items.forEach(i => { [i.photo].concat(Array.isArray(i.photos) ? i.photos : []).forEach(s => { if (!s || isPng(s)) return; const k = hash(s); if (seen.has(k) || CUT.has(k)) return; seen.add(k); todo.push(s); }); });
+  const vis = new Set(Array.from(document.querySelectorAll('#list .item')).map(e => e.dataset.id));
+  const ordered = items.slice().sort((a, b) => (vis.has(b.id) ? 1 : 0) - (vis.has(a.id) ? 1 : 0));
+  ordered.forEach(i => { [i.photo].concat(Array.isArray(i.photos) ? i.photos : []).forEach(s => { if (!s || isPng(s)) return; const k = hash(s); if (seen.has(k) || CUT.has(k)) return; seen.add(k); todo.push(s); }); });
   prog = { done: 0, total: todo.length };
   for (const s of todo) {
    if (!on()) break;
    await ensure(s);
    prog.done++;
-   if (prog.done % 4 === 0) { applyAll(); status(); }
-   await sleep(30);
+   if (prog.done % 3 === 0) { applyAll(); status(); }
+   await sleep(25);
   }
   applyAll();
  } finally { working = false; status(); }
@@ -316,5 +339,5 @@ if (rec) new MutationObserver(sched).observe(rec, { childList: true });
 let wt = 0;
 if (lst) new MutationObserver(() => { clearTimeout(wt); wt = setTimeout(work, 4000); }).observe(lst, { childList: true });
 
-loadAll().then(() => { applyAll(); setTimeout(work, 2500); setTimeout(addToTools, 1500); });
+loadAll().then(() => { applyAll(); setTimeout(work, 2000); setTimeout(addToTools, 1500); });
 })();
