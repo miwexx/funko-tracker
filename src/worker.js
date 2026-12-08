@@ -67,6 +67,36 @@ async function photoSearch(env,q){
  }
 }
 
+// 3. Recent eBay sold prices through SoldComps (key kept as a Worker secret)
+async function soldPrices(env,q){
+ if(!env.SOLDCOMPS_KEY)return {error:'Sold price key is not set yet. Add the secret SOLDCOMPS_KEY in Cloudflare.',code:'no_key'};
+ q=str(q);
+ if(q.length<4)return {error:'Search text is too short.',code:'invalid_param'};
+ try{
+  const u=new URL('https://www.soldcomps.io/v1/sold');
+  u.searchParams.set('q',q);
+  u.searchParams.set('limit','5');
+  u.searchParams.set('days','90');
+  const r=await fetch(u.href,{headers:{'authorization':'Bearer '+env.SOLDCOMPS_KEY,'accept':'application/json'},signal:AbortSignal.timeout(25000)});
+  let d={};
+  try{d=await r.json()}catch(e){}
+  if(!r.ok){
+   const e=d&&d.error;
+   const code=str((e&&e.code)||('http_'+r.status));
+   return {error:'Sold price search answered '+r.status+' ('+code+')',code:code};
+  }
+  const items=(d.items||[]).slice(0,5).map(x=>({
+   title:str(x.title),
+   price:x.sold_price&&typeof x.sold_price==='object'?x.sold_price.value:x.sold_price,
+   date:str(x.sold_at),
+   url:str(x.url).startsWith('https://')?String(x.url).slice(0,400):''
+  }));
+  return {count:d.count||0,returned:d.returned||items.length,stats:d.stats||{},items:items};
+ }catch(e){
+  return {error:'Sold price search failed: '+String((e&&e.message)||e),code:'failed'};
+ }
+}
+
 // Scrape page images directly without paid search grounding
 function metas(html,names){
  const out=[],re=/<meta\s+[^>]*>/gi;
@@ -130,11 +160,14 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,v:7,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:8,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/photos'){
     return J(await photoSearch(env,url.searchParams.get('q')));
+   }
+   if(p==='/api/sold'){
+    return J(await soldPrices(env,url.searchParams.get('q')));
    }
    if(p==='/api/img'){
     const u=safeUrl(url.searchParams.get('u'));
