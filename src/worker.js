@@ -80,6 +80,7 @@ async function soldPrices(env,q){
   u.searchParams.set('keyword',q+' -lot -custom -protector -bundle');
   u.searchParams.set('count','60');
   u.searchParams.set('sortOrder','endedRecently');
+  u.searchParams.set('sellerCountry','US');
   u.searchParams.set('soldAfter',new Date(Date.now()-90*864e5).toISOString().slice(0,10));
   const r=await fetch(u.href,{headers:{'authorization':'Bearer '+env.SOLDCOMPS_KEY,'accept':'application/json'},signal:AbortSignal.timeout(28000)});
   let d={};
@@ -100,6 +101,7 @@ async function soldPrices(env,q){
    if(chase?!hc:hc)return false;
    if(x.conditionId===7000)return false;
    if(x.soldCurrency&&x.soldCurrency!=='USD')return false;
+   if(x.itemLocation&&!/united states|\busa?\b/i.test(String(x.itemLocation)))return false;
    return parseFloat(x.soldPrice)>0;
   });
   let pool=keep.filter(x=>!x.bestOfferAccepted);
@@ -187,7 +189,7 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:9,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:10,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/photos'){
