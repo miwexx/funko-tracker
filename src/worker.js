@@ -67,31 +67,58 @@ async function photoSearch(env,q){
  }
 }
 
-// 3. Recent eBay sold prices through SoldComps (key kept as a Worker secret)
+// 3. Recent eBay sold prices through sold-comps.com (one request per Pop, key kept as a Worker secret)
 async function soldPrices(env,q){
  if(!env.SOLDCOMPS_KEY)return {error:'Sold price key is not set yet. Add the secret SOLDCOMPS_KEY in Cloudflare.',code:'no_key'};
  q=str(q);
  if(q.length<4)return {error:'Search text is too short.',code:'invalid_param'};
  try{
-  const u=new URL('https://www.soldcomps.io/v1/sold');
-  u.searchParams.set('q',q);
-  u.searchParams.set('limit','5');
-  u.searchParams.set('days','90');
-  const r=await fetch(u.href,{headers:{'authorization':'Bearer '+env.SOLDCOMPS_KEY,'accept':'application/json'},signal:AbortSignal.timeout(25000)});
+  const chase=/\bchase\b/i.test(q);
+  const nums=q.match(/\b\d{1,5}\b/g);
+  const num=nums?nums[nums.length-1]:'';
+  const u=new URL('https://api.sold-comps.com/v1/scrape');
+  u.searchParams.set('keyword',q+' -lot -custom -protector -bundle');
+  u.searchParams.set('count','60');
+  u.searchParams.set('sortOrder','endedRecently');
+  u.searchParams.set('soldAfter',new Date(Date.now()-90*864e5).toISOString().slice(0,10));
+  const r=await fetch(u.href,{headers:{'authorization':'Bearer '+env.SOLDCOMPS_KEY,'accept':'application/json'},signal:AbortSignal.timeout(28000)});
   let d={};
   try{d=await r.json()}catch(e){}
+  const num0=v=>{const n=parseInt(v,10);return isNaN(n)?null:n};
+  const use={usageLimit:num0(r.headers.get('x-usage-limit')),usageRemaining:num0(r.headers.get('x-usage-remaining')),usageReset:r.headers.get('x-usage-reset')||''};
   if(!r.ok){
-   const e=d&&d.error;
-   const code=str((e&&e.code)||('http_'+r.status));
-   return {error:'Sold price search answered '+r.status+' ('+code+')',code:code};
+   const code=str((d&&d.code)||(d&&d.error&&d.error.code)||('http_'+r.status));
+   return Object.assign({error:'Sold price search answered '+r.status+' ('+code+')',code:code},use);
   }
-  const items=(d.items||[]).slice(0,5).map(x=>({
+  const raw=(d.items||[]).filter(x=>x&&x.soldPrice);
+  const bad=/\b(lot|bundle|custom|bootleg|knock ?off|repro|protector|for parts|set of \d+)\b/i;
+  const keep=raw.filter(x=>{
+   const t=String(x.title||'');
+   if(bad.test(t))return false;
+   if(/^\d{1,5}$/.test(num)&&!new RegExp('(^|[^0-9])'+num+'([^0-9]|$)').test(t))return false;
+   const hc=/\bchase\b/i.test(t);
+   if(chase?!hc:hc)return false;
+   if(x.conditionId===7000)return false;
+   if(x.soldCurrency&&x.soldCurrency!=='USD')return false;
+   return parseFloat(x.soldPrice)>0;
+  });
+  let pool=keep.filter(x=>!x.bestOfferAccepted);
+  if(pool.length<3)pool=keep;
+  const med=a=>{const s=a.slice().sort((x,y)=>x-y),n=s.length;return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0};
+  let prices=pool.map(x=>parseFloat(x.soldPrice));
+  if(prices.length>=5){
+   const m0=med(prices);
+   pool=pool.filter(x=>{const p=parseFloat(x.soldPrice);return p>=m0*0.4&&p<=m0*2.5});
+   prices=pool.map(x=>parseFloat(x.soldPrice));
+  }
+  const stats=prices.length?{median:Math.round(med(prices)*100)/100,min:Math.min.apply(null,prices),max:Math.max.apply(null,prices)}:{};
+  const items=pool.slice(0,5).map(x=>({
    title:str(x.title),
-   price:x.sold_price&&typeof x.sold_price==='object'?x.sold_price.value:x.sold_price,
-   date:str(x.sold_at),
-   url:str(x.url).startsWith('https://')?String(x.url).slice(0,400):''
+   price:parseFloat(x.soldPrice),
+   date:str(x.endedAt),
+   url:String(x.url||'').startsWith('https://')?String(x.url).slice(0,400):''
   }));
-  return {count:d.count||0,returned:d.returned||items.length,stats:d.stats||{},items:items};
+  return Object.assign({count:pool.length,found:raw.length,stats:stats,items:items},use);
  }catch(e){
   return {error:'Sold price search failed: '+String((e&&e.message)||e),code:'failed'};
  }
@@ -160,7 +187,7 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:8,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:9,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/photos'){

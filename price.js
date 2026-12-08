@@ -1,9 +1,19 @@
 (() => {
 const g = id => document.getElementById(id);
-const FREE = 2000, KEY = 'funko_sc_used', DAY = 86400000, COST = 25;
+const KEY = 'funko_sc_used', DAY = 86400000;
 const mon = () => new Date().toISOString().slice(0, 7);
-const used = () => { try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); return o.m === mon() ? (o.n || 0) : 0; } catch (e) { return 0; } };
-const addUsed = n => localStorage.setItem(KEY, JSON.stringify({ m: mon(), n: used() + n }));
+const store = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
+const limit = () => store().l || 100;
+const used = () => {
+ const o = store();
+ if (o.r) return Date.now() > Date.parse(o.r) ? 0 : (o.n || 0);
+ return o.m === mon() ? (o.n || 0) : 0;
+};
+const addUsed = () => { const o = store(); localStorage.setItem(KEY, JSON.stringify({ m: mon(), n: used() + 1, l: o.l, r: o.r })); };
+const syncUsed = d => {
+ if (d && d.usageLimit != null && d.usageRemaining != null) localStorage.setItem(KEY, JSON.stringify({ m: mon(), n: Math.max(0, d.usageLimit - d.usageRemaining), l: d.usageLimit, r: d.usageReset || '' }));
+ else addUsed();
+};
 const m2 = n => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const vnum = i => parseFloat(i.value) || 0;
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
@@ -71,10 +81,9 @@ function qOf(i) {
 }
 
 function setup() {
- const o = opts(), left = Math.max(0, FREE - used()), c = pick();
+ const o = opts(), lim = limit(), left = Math.max(0, lim - used()), c = pick();
  const sel = (pre, arr) => arr.map(a => `<option value='${pre}${esc(a[0])}'${S.scope === pre + a[0] ? ' selected' : ''}>${esc(a[0])} (${a[1]})</option>`).join('');
  const take = Math.min(c.length, Math.max(1, S.limit || 1));
- const need = take * COST;
  const resume = R.some(r => r.state === 'pending') ? `<button class='btn sec full' type='button' data-p='resume' style='margin-bottom:14px'>Resume Review (${R.filter(r => r.state === 'pending').length} waiting)</button>` : '';
  dlg().innerHTML = `<div class='sheet'>${head('Bulk Price Review')}<div class='pad'>${resume}
 <div class='note' style='margin-bottom:10px'>Pick one collection or theme. The app looks up recent eBay sold prices for each Pop in it and shows you a suggested new value. Nothing changes until you approve it.</div>
@@ -83,7 +92,7 @@ function setup() {
 <label>Check up to this many Pops<input id='pr_limit' type='number' inputmode='numeric' min='1' value='${S.limit}'></label>
 <label style='display:flex;gap:10px;align-items:center;margin-top:12px'><input id='pr_skip' type='checkbox' style='width:auto'${S.skip ? ' checked' : ''}> Skip Pops already checked in the last 30 days</label>
 </div>
-<div class='note' style='margin:10px 2px'>${S.scope ? c.length + ' Pops match. This run will check ' + take + ', using about ' + need + ' credits.' : 'Choose something to see how many Pops match.'}<br>Estimated used this month: ${used()} of ${FREE} free credits (${left} left). This only counts lookups made from this app.</div>
+<div class='note' style='margin:10px 2px'>${S.scope ? c.length + ' Pops match. This run will check ' + take + ', using ' + take + ' of your lookups (one per Pop).' : 'Choose something to see how many Pops match.'}<br>Lookups used this month: ${used()} of ${lim} (${left} left). The count is corrected from SoldComps after each lookup.</div>
 <button class='btn full' type='button' data-p='start'${c.length ? '' : ' disabled'}>Start Checking</button>
 </div></div>`;
 }
@@ -92,7 +101,7 @@ function onChange(e) {
  if (id === 'pr_scope') {
   S.scope = e.target.value;
   const c = pick();
-  S.limit = Math.max(1, Math.min(c.length || 1, Math.floor(Math.max(0, FREE - used()) / COST) || 1));
+  S.limit = Math.max(1, Math.min(c.length || 1, Math.max(1, limit() - used())));
   setup();
  } else if (id === 'pr_limit') {
   S.limit = Math.max(1, parseInt(e.target.value, 10) || 1);
@@ -109,10 +118,10 @@ async function look(q) {
  for (let a = 0; a < 2; a++) {
   let d;
   try { const r = await fetch('/api/sold?q=' + encodeURIComponent(q)); d = await r.json(); } catch (e) { return { error: 'Network problem', code: 'network' }; }
-  if (d && d.code === 'rate_limited' && a === 0) { await new Promise(s => setTimeout(s, 3500)); continue; }
+  if (d && (d.code === 'rate_limited' || d.code === 'upstream_blocked') && a === 0) { await new Promise(s => setTimeout(s, 4000)); continue; }
   return d || { error: 'No answer' };
  }
- return { error: 'Rate limited, try again in a minute.', code: 'rate_limited' };
+ return { error: 'Busy, try again in a minute.', code: 'rate_limited' };
 }
 
 async function start() {
@@ -127,12 +136,12 @@ async function start() {
   if (tx) tx.textContent = (it.name || '') + ' (' + (k + 1) + ' of ' + list.length + ')';
   const q = qOf(it);
   const d = await look(q);
-  if (d.code === 'quota_exceeded' || d.code === 'unauthorized' || d.code === 'no_key') { stopMsg = d.code === 'quota_exceeded' ? 'Your SoldComps credits ran out for this month, so the check stopped.' : (d.error || 'The sold price key was not accepted.'); break; }
-  if (!d.error) addUsed(20 + (d.returned || 0));
+  if (d.code === 'quota_exceeded' || d.code === 'unauthorized' || d.code === 'no_key' || d.code === 'http_401') { stopMsg = d.code === 'quota_exceeded' ? 'Your SoldComps lookups ran out for this month, so the check stopped.' : (d.error || 'The sold price key was not accepted.'); break; }
+  if (!d.error) syncUsed(d);
   const stt = d.stats || {};
   const med = Math.round((parseFloat(stt.median) || 0) * 100) / 100;
-  R.push({ id: it.id, q, cur: vnum(it), sug: med, count: d.count || 0, min: stt.min, max: stt.max, items: d.items || [], err: d.error || '', state: med > 0 ? 'pending' : (d.error ? 'err' : 'none') });
-  await new Promise(s => setTimeout(s, 350));
+  R.push({ id: it.id, q, cur: vnum(it), sug: med, count: d.count || 0, found: d.found || 0, min: stt.min, max: stt.max, items: d.items || [], err: d.error || '', state: med > 0 ? 'pending' : (d.error ? 'err' : 'none') });
+  await new Promise(s => setTimeout(s, 1100));
  }
  running = false;
  if (!dlg().open) return;
@@ -144,13 +153,13 @@ function safe(r) { return r.state === 'pending' && r.count >= 3 && Math.abs(pct(
 function card(i) {
  const r = R[i], it = items.find(x => x.id === r.id) || {};
  let mid = '';
- if (r.state === 'none') mid = `<div class='pr-meta' style='margin-top:8px'>No recent sales found for “${esc(r.q)}”.</div>`;
+ if (r.state === 'none') mid = `<div class='pr-meta' style='margin-top:8px'>No matching recent sales found${r.found ? ' (' + r.found + ' results were filtered out as lots, other versions or different numbers)' : ''} for “${esc(r.q)}”.</div>`;
  else if (r.state === 'err') mid = `<div class='pr-meta' style='margin-top:8px'>${esc(r.err || 'Lookup failed')}</div>`;
  else {
   const p = pct(r), up = r.sug >= r.cur;
   const last = r.items[0] && r.items[0].date ? ' · last sale ' + esc(r.items[0].date) : '';
   const rng = r.min != null && r.max != null ? ' · range ' + m2(r.min) + ' to ' + m2(r.max) : '';
-  mid = `<div class='pr-line'>${r.cur > 0 ? m2(r.cur) : 'No value'} → ${m2(r.sug)}${r.cur > 0 ? ` <span class='${up ? 'up' : 'dn'}'>(${up ? '+' : ''}${Math.round(p * 100)}%)</span>` : ''}</div><div class='pr-meta'>${r.count} sale${r.count === 1 ? '' : 's'} found${last}${rng}</div>`;
+  mid = `<div class='pr-line'>${r.cur > 0 ? m2(r.cur) : 'No value'} → ${m2(r.sug)}${r.cur > 0 ? ` <span class='${up ? 'up' : 'dn'}'>(${up ? '+' : ''}${Math.round(p * 100)}%)</span>` : ''}</div><div class='pr-meta'>${r.count} matching sale${r.count === 1 ? '' : 's'}${last}${rng}</div>`;
   if (r.count < 3) mid += `<span class='pr-flag'>Few sales</span>`;
   if (r.cur > 0 && Math.abs(p) > 0.5) mid += `<span class='pr-flag'>Big change</span>`;
   if (r.items.length) mid += `<div class='pr-sales' hidden id='prs${i}'>${r.items.map(s => `<div>${s.url ? `<a href='${esc(s.url)}' target='_blank' rel='noopener'>${esc(s.title || 'Listing')}</a>` : `<span>${esc(s.title || 'Listing')}</span>`}<b>${s.price != null ? m2(s.price) : ''}</b><span style='color:var(--mut)'>${esc(s.date || '')}</span></div>`).join('')}</div>`;
@@ -164,7 +173,7 @@ function card(i) {
 function review() {
  const n = R.length, pend = R.filter(r => r.state === 'pending').length, sf = R.filter(safe).length;
  const order = R.map((r, i) => i).sort((a, b) => (R[a].state === 'pending' ? 0 : 1) - (R[b].state === 'pending' ? 0 : 1));
- dlg().innerHTML = `<div class='sheet'>${head('Review Prices')}<div class='pad'><div class='note' style='margin-bottom:10px' id='prSum'>${n} checked · ${pend} waiting for you.${stopMsg ? '<br>' + esc(stopMsg) : ''}</div>${sf ? `<button class='btn full' type='button' data-p='all' id='prAll'>Approve ${sf} Safe Suggestions</button><div class='note' style='margin:6px 0 12px'>Safe means 3 or more sales and a change of 50% or less.</div>` : ''}${n ? order.map(card).join('') : `<div class='tl-empty'>Nothing was checked.</div>`}</div></div>`;
+ dlg().innerHTML = `<div class='sheet'>${head('Review Prices')}<div class='pad'><div class='note' style='margin-bottom:10px' id='prSum'>${n} checked · ${pend} waiting for you.${stopMsg ? '<br>' + esc(stopMsg) : ''}</div>${sf ? `<button class='btn full' type='button' data-p='all' id='prAll'>Approve ${sf} Safe Suggestions</button><div class='note' style='margin:6px 0 12px'>Safe means 3 or more matching sales and a change of 50% or less.</div>` : ''}${n ? order.map(card).join('') : `<div class='tl-empty'>Nothing was checked.</div>`}</div></div>`;
 }
 function sum() {
  const s = g('prSum');
