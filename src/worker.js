@@ -77,7 +77,7 @@ async function soldPrices(env,q){
   const nums=q.match(/\b\d{1,5}\b/g);
   const num=nums?nums[nums.length-1]:'';
   const u=new URL('https://api.sold-comps.com/v1/scrape');
-  u.searchParams.set('keyword',q+' -lot -custom -protector -bundle');
+  u.searchParams.set('keyword',q+' -lot -custom -protector -bundle -signed -autographed');
   u.searchParams.set('count','60');
   u.searchParams.set('sortOrder','endedRecently');
   u.searchParams.set('sellerCountry','US');
@@ -94,7 +94,7 @@ async function soldPrices(env,q){
   // total = sale price plus shipping when shown (equals the sale price when shipping is free or unknown)
   const pr=x=>{const t=parseFloat(x.totalPrice);return t>0?t:parseFloat(x.soldPrice)};
   const raw=(d.items||[]).filter(x=>x&&x.soldPrice);
-  const bad=/\b(lot|bundle|custom|bootleg|knock ?off|repro|protector|for parts|set of \d+)\b/i;
+  const bad=/\b(lot|bundle|custom|bootleg|knock ?off|repro|protector|for parts|set of \d+|signed|autograph(?:ed)?|signature|inscribed|jsa|beckett|personalized)\b/i;
   const keep=raw.filter(x=>{
    const t=String(x.title||'');
    if(bad.test(t))return false;
@@ -191,7 +191,7 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:11,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:12,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/photos'){
