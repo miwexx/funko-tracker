@@ -91,6 +91,8 @@ async function soldPrices(env,q){
    const code=str((d&&d.code)||(d&&d.error&&d.error.code)||('http_'+r.status));
    return Object.assign({error:'Sold price search answered '+r.status+' ('+code+')',code:code},use);
   }
+  // total = sale price plus shipping when shown (equals the sale price when shipping is free or unknown)
+  const pr=x=>{const t=parseFloat(x.totalPrice);return t>0?t:parseFloat(x.soldPrice)};
   const raw=(d.items||[]).filter(x=>x&&x.soldPrice);
   const bad=/\b(lot|bundle|custom|bootleg|knock ?off|repro|protector|for parts|set of \d+)\b/i;
   const keep=raw.filter(x=>{
@@ -102,25 +104,25 @@ async function soldPrices(env,q){
    if(x.conditionId===7000)return false;
    if(x.soldCurrency&&x.soldCurrency!=='USD')return false;
    if(x.itemLocation&&!/united states|\busa?\b/i.test(String(x.itemLocation)))return false;
-   return parseFloat(x.soldPrice)>0;
+   return pr(x)>0;
   });
   let pool=keep.filter(x=>!x.bestOfferAccepted);
   if(pool.length<3)pool=keep;
   const med=a=>{const s=a.slice().sort((x,y)=>x-y),n=s.length;return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0};
-  let prices=pool.map(x=>parseFloat(x.soldPrice));
+  let prices=pool.map(pr);
   if(prices.length>=5){
    const m0=med(prices);
-   pool=pool.filter(x=>{const p=parseFloat(x.soldPrice);return p>=m0*0.4&&p<=m0*2.5});
-   prices=pool.map(x=>parseFloat(x.soldPrice));
+   pool=pool.filter(x=>{const p=pr(x);return p>=m0*0.4&&p<=m0*2.5});
+   prices=pool.map(pr);
   }
   const stats=prices.length?{median:Math.round(med(prices)*100)/100,min:Math.min.apply(null,prices),max:Math.max.apply(null,prices)}:{};
   const items=pool.slice(0,5).map(x=>({
    title:str(x.title),
-   price:parseFloat(x.soldPrice),
+   price:pr(x),
    date:str(x.endedAt),
    url:String(x.url||'').startsWith('https://')?String(x.url).slice(0,400):''
   }));
-  return Object.assign({count:pool.length,found:raw.length,stats:stats,items:items},use);
+  return Object.assign({count:pool.length,found:raw.length,stats:stats,items:items,shippingIncluded:true},use);
  }catch(e){
   return {error:'Sold price search failed: '+String((e&&e.message)||e),code:'failed'};
  }
@@ -189,7 +191,7 @@ export default {
  async fetch(req,env){
   const url=new URL(req.url),p=url.pathname;
   SELF=url.host;
-  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:10,free:true});
+  if(p==='/api/ping')return J({ok:true,key:!!env.GEMINI_API_KEY,serper:!!env.SERPER_KEY,sold:!!env.SOLDCOMPS_KEY,v:11,free:true});
   if(!trusted(req,url))return J({error:'forbidden'},403);
   try{
    if(p==='/api/photos'){
