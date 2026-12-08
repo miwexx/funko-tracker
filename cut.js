@@ -15,11 +15,11 @@ function hash(s) {
 
 const CUT = new Map();
 let db = null;
-try { indexedDB.deleteDatabase('funko-cuts'); } catch (e) {}
+['funko-cuts', 'funko-cuts2'].forEach(n => { try { indexedDB.deleteDatabase(n); } catch (e) {} });
 function openDb() {
  return new Promise(ok => {
   try {
-   const r = indexedDB.open('funko-cuts2', 1);
+   const r = indexedDB.open('funko-cuts3', 1);
    r.onupgradeneeded = () => r.result.createObjectStore('c');
    r.onsuccess = () => ok(r.result);
    r.onerror = () => ok(null);
@@ -38,7 +38,7 @@ async function loadAll() {
  });
 }
 function put(k, v) { CUT.set(k, v); if (db) { try { db.transaction('c', 'readwrite').objectStore('c').put(v, k); } catch (e) {} } }
-function clearAll() { CUT.clear(); if (db) { try { db.transaction('c', 'readwrite').objectStore('c').clear(); } catch (e) {} } }
+function clearAll() { CUT.clear(); URLS.clear(); if (db) { try { db.transaction('c', 'readwrite').objectStore('c').clear(); } catch (e) {} } }
 
 const loadI = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('image')); i.src = src; });
 
@@ -72,10 +72,11 @@ function blur(m, W, H, r) {
 }
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// returns a PNG data URL, '' when it looks unsafe, or null when the border is not plain enough
-async function makeCut(src, opt) {
+// Builds a soft mask (the photo itself is never changed).
+// Returns a record, '' when the result looks unsafe, or null when the border is not plain enough.
+async function makeMask(src, opt) {
  const img = await loadI(src);
- const k = Math.min(1, 560 / Math.max(img.width, img.height));
+ const k = Math.min(1, 700 / Math.max(img.width, img.height));
  const W = Math.max(1, Math.round(img.width * k)), H = Math.max(1, Math.round(img.height * k));
  const c = document.createElement('canvas');
  c.width = W; c.height = H;
@@ -83,7 +84,7 @@ async function makeCut(src, opt) {
  x.fillStyle = '#fff';
  x.fillRect(0, 0, W, H);
  x.drawImage(img, 0, 0, W, H);
- const id = x.getImageData(0, 0, W, H), d = id.data, N = W * H;
+ const d = x.getImageData(0, 0, W, H).data, N = W * H;
  const white = new Uint8Array(N), lum = new Uint8Array(N);
  for (let i = 0, p = 0; i < N; i++, p += 4) {
   const r = d[p], gg = d[p + 1], b = d[p + 2];
@@ -160,53 +161,74 @@ async function makeCut(src, opt) {
  if (hit / tot < 0.6) return '';
  const m = new Float32Array(N);
  for (let i = 0; i < N; i++) m[i] = bg[i] ? 0 : 1;
- const sm = blur(blur(m, W, H, 2), W, H, 2);
+ const sm = blur(blur(m, W, H, 1), W, H, 1);
+ const mc = document.createElement('canvas');
+ mc.width = W; mc.height = H;
+ const mx2 = mc.getContext('2d'), md = mx2.createImageData(W, H), o = md.data;
  let minX = W, minY = H, maxX = -1, maxY = -1;
  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
-  const i = y * W + xx, a = sstep(0.42, 0.86, sm[i]);
-  d[i * 4 + 3] = Math.round(a * 255);
+  const i = y * W + xx, a = sstep(0.52, 0.9, sm[i]), p = i * 4;
+  o[p] = o[p + 1] = o[p + 2] = 255;
+  o[p + 3] = Math.round(a * 255);
   if (a > 0.03) { if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (y < minY) minY = y; if (y > maxY) maxY = y; }
  }
  if (maxX < 0) return '';
- x.putImageData(id, 0, 0);
- const pad = 3, sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad), sw = Math.min(W, maxX + pad + 1) - sx, sh = Math.min(H, maxY + pad + 1) - sy;
- const sc = Math.min(1, 440 / Math.max(sw, sh));
- const o = document.createElement('canvas');
- o.width = Math.max(1, Math.round(sw * sc)); o.height = Math.max(1, Math.round(sh * sc));
- const ox = o.getContext('2d');
- ox.imageSmoothingEnabled = true;
- ox.imageSmoothingQuality = 'high';
- ox.drawImage(c, sx, sy, sw, sh, 0, 0, o.width, o.height);
- return o.toDataURL('image/png');
+ mx2.putImageData(md, 0, 0);
+ const pad = 2, x0 = Math.max(0, minX - pad), y0 = Math.max(0, minY - pad);
+ return { m: mc.toDataURL('image/png'), x: x0, y: y0, w: Math.min(W, maxX + pad + 1) - x0, h: Math.min(H, maxY + pad + 1) - y0, W, H };
+}
+
+const URLS = new Map();
+async function compose(src, rec, maxSide) {
+ const [img, mk] = await Promise.all([loadI(src), loadI(rec.m)]);
+ const sx = img.width / rec.W, sy = img.height / rec.H;
+ const cw = Math.max(1, Math.round(rec.w * sx)), ch = Math.max(1, Math.round(rec.h * sy));
+ const s = Math.min(2.2, maxSide / Math.max(cw, ch));
+ const c = document.createElement('canvas');
+ c.width = Math.max(1, Math.round(cw * s)); c.height = Math.max(1, Math.round(ch * s));
+ const x = c.getContext('2d');
+ x.imageSmoothingEnabled = true;
+ x.imageSmoothingQuality = 'high';
+ x.drawImage(img, rec.x * sx, rec.y * sy, cw, ch, 0, 0, c.width, c.height);
+ x.globalCompositeOperation = 'destination-in';
+ x.drawImage(mk, rec.x, rec.y, rec.w, rec.h, 0, 0, c.width, c.height);
+ return new Promise(ok => c.toBlob(b => ok(b ? URL.createObjectURL(b) : null), 'image/png'));
+}
+function has(src) {
+ if (!src || !on()) return false;
+ if (isPng(src)) return true;
+ const k = hash(src);
+ return !!CUT.get(k) && !badSet().has(k);
+}
+function get(src, maxSide) {
+ if (!has(src)) return Promise.resolve(null);
+ if (isPng(src)) return Promise.resolve(src);
+ const k = hash(src), b = maxSide <= 200 ? 200 : maxSide <= 400 ? 400 : 900, mk = k + '|' + b;
+ if (!URLS.has(mk)) URLS.set(mk, compose(src, CUT.get(k), b).catch(() => null));
+ return URLS.get(mk);
 }
 
 const pend = new Map();
 function ensure(src) {
  const k = hash(src);
- if (CUT.has(k)) return Promise.resolve(CUT.get(k) || '');
+ if (CUT.has(k)) return Promise.resolve(CUT.get(k));
  if (isPng(src)) return Promise.resolve('');
  if (pend.has(k)) return pend.get(k);
  const p = (async () => {
-  let v = await makeCut(src, { T: 236, b: 0.9, e: 10 });
-  if (v === null) v = await makeCut(src, { T: 229, b: 0.78, e: 12 });
+  let v = await makeMask(src, { T: 236, b: 0.9, e: 10 });
+  if (v === null) v = await makeMask(src, { T: 229, b: 0.78, e: 12 });
   return v || '';
  })().catch(() => '').then(v => { put(k, v); pend.delete(k); return v; });
  pend.set(k, p);
  return p;
 }
-function cutFor(src) {
- if (!src || !on()) return null;
- if (isPng(src)) return src;
- const k = hash(src);
- if (badSet().has(k)) return null;
- return CUT.get(k) || null;
-}
-window.VCut = { cutFor, ensure, on };
+window.VCut = { has, get, ensure, on };
 
 const css = document.createElement('style');
 css.textContent = `
-.thumb.cutx{object-fit:contain!important;background:none!important;border-radius:0!important;box-shadow:none!important;border:0!important;filter:drop-shadow(0 4px 5px rgba(0,0,0,.45))}
-.hm-rc .im img.cutx{object-fit:contain;padding:6px;box-sizing:border-box;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
+.thumb.cutpend,.hm-rc .im img.cutpend{opacity:0}
+.thumb.cutx{opacity:1;transition:opacity .15s;object-fit:contain!important;background:none!important;border-radius:0!important;box-shadow:none!important;border:0!important;filter:drop-shadow(0 4px 5px rgba(0,0,0,.45))}
+.hm-rc .im img.cutx{opacity:1;transition:opacity .15s;object-fit:contain;padding:6px;box-sizing:border-box;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
 .cut-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .cut-t{position:relative;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:radial-gradient(circle at 50% 0,#3b2d86,#14102f);padding:6px 4px 4px;color:#fff;text-align:center}
 .cut-t img{width:100%;height:92px;object-fit:contain;display:block}
@@ -217,25 +239,45 @@ css.textContent = `
 `;
 document.head.appendChild(css);
 
+const queue = [];
+let running = false;
+async function runQ() {
+ if (running) return;
+ running = true;
+ let n = 0;
+ while (queue.length) {
+  const t = queue.shift(), im = t[0];
+  try {
+   const url = await get(t[1], t[2]);
+   if (im.isConnected) {
+    if (url) { im.src = url; im.classList.remove('jpg'); im.classList.add('cutx'); }
+    im.classList.remove('cutpend');
+   }
+  } catch (e) { im.classList.remove('cutpend'); }
+  if (++n % 6 === 0) await sleep(0);
+ }
+ running = false;
+}
 function applyAll() {
  if (!on()) return;
  const map = new Map(items.map(i => [i.id, i]));
  document.querySelectorAll('#list .item').forEach(el => {
-  const im = el.querySelector('img.thumb:not(.cutx)');
+  const im = el.querySelector('img.thumb');
   const it = map.get(el.dataset.id);
-  if (!im || !it || !it.photo) return;
-  const c = cutFor(it.photo);
-  if (!c) return;
-  im.src = c; im.classList.remove('jpg'); im.classList.add('cutx');
+  if (!im || im.dataset.cx || !it || !it.photo || isPng(it.photo) || !has(it.photo)) return;
+  im.dataset.cx = '1';
+  im.classList.add('cutpend');
+  queue.push([im, it.photo, 320]);
  });
  document.querySelectorAll('#hmRec .hm-rc').forEach(b => {
-  const im = b.querySelector('.im img:not(.cutx)');
+  const im = b.querySelector('.im img');
   const it = map.get(b.dataset.id);
-  if (!im || !it || !it.photo) return;
-  const c = cutFor(it.photo);
-  if (!c) return;
-  im.src = c; im.classList.remove('jpg'); im.classList.add('cutx');
+  if (!im || im.dataset.cx || !it || !it.photo || isPng(it.photo) || !has(it.photo)) return;
+  im.dataset.cx = '1';
+  im.classList.add('cutpend');
+  queue.push([im, it.photo, 200]);
  });
+ runQ();
 }
 
 let working = false, prog = { done: 0, total: 0 };
@@ -260,7 +302,7 @@ async function work() {
    await ensure(s);
    prog.done++;
    if (prog.done % 3 === 0) { applyAll(); status(); }
-   await sleep(25);
+   await sleep(20);
   }
   applyAll();
  } finally { working = false; status(); }
@@ -301,11 +343,11 @@ function dlg() {
 }
 function showCuts() {
  const d = dlg();
- const bs = badSet(), tiles = [];
+ const bs = badSet(), tiles = [], srcs = [];
  items.forEach(i => {
   if (!i.photo || isPng(i.photo)) return;
-  const k = hash(i.photo), v = CUT.get(k);
-  if (v) tiles.push(`<button type='button' class='cut-t${bs.has(k) ? ' bad' : ''}' data-k='${k}'><img src='${v}'><span>${esc(i.name || '')}</span></button>`);
+  const k = hash(i.photo);
+  if (CUT.get(k)) { srcs.push(i.photo); tiles.push(`<button type='button' class='cut-t${bs.has(k) ? ' bad' : ''}' data-k='${k}'><img data-n='${srcs.length - 1}' alt=''><span>${esc(i.name || '')}</span></button>`); }
  });
  d.innerHTML = `<div class='sheet'><div class='sh'><button class='back' data-back type='button'>\u2039 Back</button><b>Photo Cutouts</b><span class='sp'></span></div><div class='pad'>
 <label style='display:flex;gap:10px;align-items:center;margin-bottom:8px'><input type='checkbox' id='cutOn' style='width:auto'${on() ? ' checked' : ''}> Remove photo backgrounds</label>
@@ -315,6 +357,14 @@ function showCuts() {
 <div class='cut-grid'>${tiles.join('') || "<div class='note'>No cutouts yet. They are made in the background after the app opens.</div>"}</div></div></div>`;
  status();
  if (!d.open) d.showModal();
+ (async () => {
+  const ims = d.querySelectorAll('.cut-t img');
+  for (let n = 0; n < ims.length; n++) {
+   const im = ims[n], u = await get(srcs[+im.dataset.n], 200);
+   if (u && im.isConnected) im.src = u;
+   if (n % 8 === 7) await sleep(0);
+  }
+ })();
 }
 
 function addToTools() {
