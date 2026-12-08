@@ -25,8 +25,8 @@ st.textContent = `
 .stg-plq{position:absolute;left:14px;right:14px;bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:18px;background:rgba(10,8,30,.62);border:1px solid rgba(255,183,3,.4);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);z-index:7}
 .stg-plq .l{min-width:0}
 .stg-plq .l b{display:block;font-size:17px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stg-plq .l span{display:block;font-size:12px;color:#b9b4e8;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stg-plq .l span .n{font-size:16px;font-weight:800;color:#ffb703}
+.stg-plq .l>span{display:block;font-size:12px;color:#b9b4e8;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stg-plq .l>span .n{display:inline;font-size:14px;font-weight:800;color:#ffb703}
 .stg-plq .r{flex:none;text-align:right}
 .stg-plq .r small{display:block;font-size:9px;font-weight:800;letter-spacing:1px;color:#b9b4e8}
 .stg-plq .r b{display:block;font-size:21px;font-weight:800;color:#ffb703;line-height:1.1}
@@ -40,8 +40,11 @@ st.textContent = `
 .stg-panel .sc-row.wide{grid-column:1/-1}
 .stg-panel .sc-lbl{font-size:10px;letter-spacing:.9px;color:var(--mut)}
 .stg-panel .sc-val{max-width:100%;text-align:left;font-size:16px;color:#fff}
-.stg-panel .sc-val.nm{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
-.stg-num{flex:none;font-size:22px;font-weight:900;line-height:1;color:#1a1100;background:linear-gradient(135deg,var(--ac),var(--ac2));border-radius:99px;padding:6px 16px;box-shadow:0 4px 14px rgba(255,183,3,.35)}
+.stg-panel .sc-row.numrow{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:4px;align-items:center}
+.stg-panel .sc-row.numrow .sc-lbl{grid-column:1;grid-row:1}
+.stg-panel .sc-row.numrow .sc-val{grid-column:1;grid-row:2}
+.stg-panel .sc-row.numrow .stg-num{grid-column:2;grid-row:1/3;align-self:center}
+.stg-num{font-size:18px;font-weight:900;line-height:1;color:#1a1100;background:linear-gradient(135deg,var(--ac),var(--ac2));border-radius:99px;padding:6px 14px;box-shadow:0 4px 14px rgba(255,183,3,.3)}
 .stg-panel .sc-val.pos{color:var(--ok)}
 .stg-panel .sc-val.neg{color:var(--bad)}
 `;
@@ -51,8 +54,13 @@ const slidesOf = it => { const a = []; if (it.photo) a.push(it.photo); (Array.is
 const V = () => window.VCut;
 
 function slide(p) {
- const c = V() && V().has(p);
- return `<div class='stg-slide'>${c ? `<img class='cut' src='${GIF}' style='opacity:0' alt=''>` : `<img class='raw' src='${p}' alt=''>`}</div>`;
+ const v = V();
+ const c = v && v.has(p);
+ if (c) {
+  const u = v.getSync(p, 900);
+  return `<div class='stg-slide'><img class='cut' src='${u || GIF}' style='opacity:${u ? 1 : 0}' alt=''></div>`;
+ }
+ return `<div class='stg-slide'><img class='raw' src='${p}' alt=''></div>`;
 }
 function stage(it) {
  const list = slidesOf(it);
@@ -70,9 +78,12 @@ function fillImages(root, list) {
  slides.forEach((sl, n) => {
   const im = sl.querySelector('img'), p = list[n];
   if (!im || !p) return;
-  const show = u => { if (!im.isConnected) return; if (u) { im.src = u; im.className = 'cut'; im.style.opacity = '1'; } else { im.src = p; im.className = 'raw'; im.style.opacity = '1'; } };
-  if (im.classList.contains('cut')) V0.get(p, 900).then(show);
-  else V0.ensure(p).then(() => { if (V0.has(p)) V0.get(p, 900).then(u => { if (u && im.isConnected) { im.src = u; im.className = 'cut'; } }); });
+  if (im.classList.contains('cut')) {
+   if (im.style.opacity === '1') return;
+   V0.get(p, 900).then(u => { if (!im.isConnected) return; if (u) { im.src = u; im.style.opacity = '1'; } else { im.src = p; im.className = 'raw'; im.style.opacity = '1'; } });
+  } else {
+   V0.ensure(p).then(() => { if (V0.has(p)) V0.get(p, 900).then(u => { if (u && im.isConnected) { im.src = u; im.className = 'cut'; } }); });
+  }
  });
 }
 
@@ -110,8 +121,7 @@ function tidyRows(panel) {
   const item = rows.find(r => lab(r) === 'item'), ref = rows.find(r => lab(r) === 'ref #');
   if (item && ref) {
    const num = ((ref.querySelector('.sc-val') || {}).textContent || '').trim();
-   const v = item.querySelector('.sc-val');
-   if (v && num && num !== '\u2014') { v.classList.add('nm'); v.insertAdjacentHTML('beforeend', "<span class='stg-num'>" + esc(num) + '</span>'); }
+   if (num && num !== '\u2014') { item.classList.add('numrow'); item.insertAdjacentHTML('beforeend', "<span class='stg-num'>" + esc(num) + '</span>'); }
    ref.remove();
   }
   const left = Array.from(tb.querySelectorAll('.sc-row'));

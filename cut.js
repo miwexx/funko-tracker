@@ -2,6 +2,8 @@
 const g = id => document.getElementById(id);
 const ON = 'funko_cut_on', BAD = 'funko_nocut';
 const on = () => localStorage.getItem(ON) !== '0';
+const endBoot = () => document.documentElement.classList.remove('cutboot');
+if (!on()) endBoot();
 const badSet = () => { try { return new Set(JSON.parse(localStorage.getItem(BAD) || '[]')); } catch (e) { return new Set(); } };
 const saveBad = s => localStorage.setItem(BAD, JSON.stringify(Array.from(s)));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -14,31 +16,44 @@ function hash(s) {
 }
 
 const CUT = new Map();
+const READY = new Map();
+const URLS = new Map();
 let db = null;
-['funko-cuts', 'funko-cuts2'].forEach(n => { try { indexedDB.deleteDatabase(n); } catch (e) {} });
+['funko-cuts', 'funko-cuts2', 'funko-cuts3'].forEach(n => { try { indexedDB.deleteDatabase(n); } catch (e) {} });
 function openDb() {
  return new Promise(ok => {
   try {
-   const r = indexedDB.open('funko-cuts3', 1);
-   r.onupgradeneeded = () => r.result.createObjectStore('c');
+   const r = indexedDB.open('funko-cuts4', 1);
+   r.onupgradeneeded = () => { r.result.createObjectStore('c'); r.result.createObjectStore('u'); };
    r.onsuccess = () => ok(r.result);
    r.onerror = () => ok(null);
   } catch (e) { ok(null); }
  });
 }
-async function loadAll() {
- db = await openDb();
- if (!db) return;
- await new Promise(ok => {
+function readStore(name, fn) {
+ return new Promise(ok => {
   try {
-   const rq = db.transaction('c').objectStore('c').openCursor();
-   rq.onsuccess = () => { const c = rq.result; if (c) { CUT.set(c.key, c.value); c.continue(); } else ok(); };
+   const rq = db.transaction(name).objectStore(name).openCursor();
+   rq.onsuccess = () => { const c = rq.result; if (c) { fn(c.key, c.value); c.continue(); } else ok(); };
    rq.onerror = () => ok();
   } catch (e) { ok(); }
  });
 }
-function put(k, v) { CUT.set(k, v); if (db) { try { db.transaction('c', 'readwrite').objectStore('c').put(v, k); } catch (e) {} } }
-function clearAll() { CUT.clear(); URLS.clear(); if (db) { try { db.transaction('c', 'readwrite').objectStore('c').clear(); } catch (e) {} } }
+async function loadAll() {
+ db = await openDb();
+ if (!db) return;
+ await readStore('c', (k, v) => CUT.set(k, v));
+ await readStore('u', (k, v) => { try { const u = URL.createObjectURL(v); READY.set(k, u); URLS.set(k, Promise.resolve(u)); } catch (e) {} });
+}
+function idbPut(store, k, v) { if (db) { try { db.transaction(store, 'readwrite').objectStore(store).put(v, k); } catch (e) {} } }
+function idbDel(store, k) { if (db) { try { db.transaction(store, 'readwrite').objectStore(store).delete(k); } catch (e) {} } }
+function put(k, v) { CUT.set(k, v); idbPut('c', k, v); }
+function clearAll() {
+ CUT.clear();
+ READY.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) {} });
+ READY.clear(); URLS.clear();
+ if (db) { try { db.transaction('c', 'readwrite').objectStore('c').clear(); db.transaction('u', 'readwrite').objectStore('u').clear(); } catch (e) {} }
+}
 
 const loadI = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('image')); i.src = src; });
 
@@ -72,8 +87,6 @@ function blur(m, W, H, r) {
 }
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// Builds a soft mask (the photo itself is never changed).
-// Returns a record, '' when the result looks unsafe, or null when the border is not plain enough.
 async function makeMask(src, opt) {
  const img = await loadI(src);
  const k = Math.min(1, 700 / Math.max(img.width, img.height));
@@ -178,7 +191,6 @@ async function makeMask(src, opt) {
  return { m: mc.toDataURL('image/png'), x: x0, y: y0, w: Math.min(W, maxX + pad + 1) - x0, h: Math.min(H, maxY + pad + 1) - y0, W, H };
 }
 
-const URLS = new Map();
 async function compose(src, rec, maxSide) {
  const [img, mk] = await Promise.all([loadI(src), loadI(rec.m)]);
  const sx = img.width / rec.W, sy = img.height / rec.H;
@@ -192,7 +204,7 @@ async function compose(src, rec, maxSide) {
  x.drawImage(img, rec.x * sx, rec.y * sy, cw, ch, 0, 0, c.width, c.height);
  x.globalCompositeOperation = 'destination-in';
  x.drawImage(mk, rec.x, rec.y, rec.w, rec.h, 0, 0, c.width, c.height);
- return new Promise(ok => c.toBlob(b => ok(b ? URL.createObjectURL(b) : null), 'image/png'));
+ return new Promise(ok => c.toBlob(b => ok(b), 'image/png'));
 }
 function has(src) {
  if (!src || !on()) return false;
@@ -200,12 +212,31 @@ function has(src) {
  const k = hash(src);
  return !!CUT.get(k) && !badSet().has(k);
 }
-function get(src, maxSide) {
+const bucket = ms => ms <= 180 ? 160 : ms <= 400 ? 280 : 900;
+function getSync(src, ms) {
+ if (!has(src)) return null;
+ if (isPng(src)) return src;
+ return READY.get(hash(src) + '|' + bucket(ms)) || null;
+}
+const big = [];
+function get(src, ms) {
  if (!has(src)) return Promise.resolve(null);
  if (isPng(src)) return Promise.resolve(src);
- const k = hash(src), b = maxSide <= 200 ? 200 : maxSide <= 400 ? 400 : 900, mk = k + '|' + b;
- if (!URLS.has(mk)) URLS.set(mk, compose(src, CUT.get(k), b).catch(() => null));
- return URLS.get(mk);
+ const k = hash(src), b = bucket(ms), mk = k + '|' + b;
+ if (URLS.has(mk)) return URLS.get(mk);
+ const p = compose(src, CUT.get(k), b).then(blob => {
+  if (!blob) { URLS.delete(mk); return null; }
+  const u = URL.createObjectURL(blob);
+  READY.set(mk, u);
+  if (b < 900) idbPut('u', mk, blob);
+  else {
+   big.push(mk);
+   while (big.length > 10) { const old = big.shift(); try { URL.revokeObjectURL(READY.get(old)); } catch (e) {} READY.delete(old); URLS.delete(old); }
+  }
+  return u;
+ }).catch(() => { URLS.delete(mk); return null; });
+ URLS.set(mk, p);
+ return p;
 }
 
 const pend = new Map();
@@ -222,13 +253,12 @@ function ensure(src) {
  pend.set(k, p);
  return p;
 }
-window.VCut = { has, get, ensure, on };
+window.VCut = { has, get, getSync, ensure, on };
 
 const css = document.createElement('style');
 css.textContent = `
-.thumb.cutpend,.hm-rc .im img.cutpend{opacity:0}
-.thumb.cutx{opacity:1;transition:opacity .15s;object-fit:contain!important;background:none!important;border-radius:0!important;box-shadow:none!important;border:0!important;filter:drop-shadow(0 4px 5px rgba(0,0,0,.45))}
-.hm-rc .im img.cutx{opacity:1;transition:opacity .15s;object-fit:contain;padding:6px;box-sizing:border-box;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
+.thumb.cutx{object-fit:contain!important;background:none!important;border-radius:0!important;box-shadow:none!important;border:0!important;filter:drop-shadow(0 4px 5px rgba(0,0,0,.45))}
+.hm-rc .im img.cutx{object-fit:contain;padding:6px;box-sizing:border-box;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
 .cut-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .cut-t{position:relative;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:radial-gradient(circle at 50% 0,#3b2d86,#14102f);padding:6px 4px 4px;color:#fff;text-align:center}
 .cut-t img{width:100%;height:92px;object-fit:contain;display:block}
@@ -241,6 +271,7 @@ document.head.appendChild(css);
 
 const queue = [];
 let running = false;
+function swap(im, url) { im.src = url; im.classList.remove('jpg'); im.classList.add('cutx'); }
 async function runQ() {
  if (running) return;
  running = true;
@@ -249,11 +280,8 @@ async function runQ() {
   const t = queue.shift(), im = t[0];
   try {
    const url = await get(t[1], t[2]);
-   if (im.isConnected) {
-    if (url) { im.src = url; im.classList.remove('jpg'); im.classList.add('cutx'); }
-    im.classList.remove('cutpend');
-   }
-  } catch (e) { im.classList.remove('cutpend'); }
+   if (url && im.isConnected) swap(im, url);
+  } catch (e) {}
   if (++n % 6 === 0) await sleep(0);
  }
  running = false;
@@ -261,22 +289,15 @@ async function runQ() {
 function applyAll() {
  if (!on()) return;
  const map = new Map(items.map(i => [i.id, i]));
- document.querySelectorAll('#list .item').forEach(el => {
-  const im = el.querySelector('img.thumb');
-  const it = map.get(el.dataset.id);
+ const handle = (im, it, ms) => {
   if (!im || im.dataset.cx || !it || !it.photo || isPng(it.photo) || !has(it.photo)) return;
   im.dataset.cx = '1';
-  im.classList.add('cutpend');
-  queue.push([im, it.photo, 320]);
- });
- document.querySelectorAll('#hmRec .hm-rc').forEach(b => {
-  const im = b.querySelector('.im img');
-  const it = map.get(b.dataset.id);
-  if (!im || im.dataset.cx || !it || !it.photo || isPng(it.photo) || !has(it.photo)) return;
-  im.dataset.cx = '1';
-  im.classList.add('cutpend');
-  queue.push([im, it.photo, 200]);
- });
+  const u = getSync(it.photo, ms);
+  if (u) { swap(im, u); return; }
+  queue.push([im, it.photo, ms]);
+ };
+ document.querySelectorAll('#list .item').forEach(el => handle(el.querySelector('img.thumb'), map.get(el.dataset.id), 320));
+ document.querySelectorAll('#hmRec .hm-rc').forEach(b => handle(b.querySelector('.im img'), map.get(b.dataset.id), 160));
  runQ();
 }
 
@@ -287,6 +308,16 @@ function status() {
  let ready = 0, kept = 0;
  items.forEach(i => { if (!i.photo || isPng(i.photo)) return; const v = CUT.get(hash(i.photo)); if (v) ready++; else if (v === '') kept++; });
  e.textContent = ready + ' cutouts ready \u00b7 ' + kept + ' kept as original (background was not plain white or looked unsafe)' + (working ? ' \u00b7 working: ' + prog.done + ' of ' + prog.total : '');
+}
+function prune() {
+ if (!items.length) return;
+ const valid = new Set();
+ items.forEach(i => { [i.photo].concat(Array.isArray(i.photos) ? i.photos : []).forEach(s => { if (s && !isPng(s)) valid.add(hash(s)); }); });
+ Array.from(CUT.keys()).forEach(k => {
+  if (valid.has(k)) return;
+  CUT.delete(k); idbDel('c', k);
+  [160, 280, 900].forEach(b => { const mk = k + '|' + b; const u = READY.get(mk); if (u) { try { URL.revokeObjectURL(u); } catch (e) {} } READY.delete(mk); URLS.delete(mk); idbDel('u', mk); });
+ });
 }
 async function work() {
  if (working || !on()) return;
@@ -305,6 +336,7 @@ async function work() {
    await sleep(20);
   }
   applyAll();
+  prune();
  } finally { working = false; status(); }
 }
 
@@ -360,7 +392,7 @@ function showCuts() {
  (async () => {
   const ims = d.querySelectorAll('.cut-t img');
   for (let n = 0; n < ims.length; n++) {
-   const im = ims[n], u = await get(srcs[+im.dataset.n], 200);
+   const im = ims[n], u = await get(srcs[+im.dataset.n], 160);
    if (u && im.isConnected) im.src = u;
    if (n % 8 === 7) await sleep(0);
   }
@@ -389,5 +421,12 @@ if (rec) new MutationObserver(sched).observe(rec, { childList: true });
 let wt = 0;
 if (lst) new MutationObserver(() => { clearTimeout(wt); wt = setTimeout(work, 4000); }).observe(lst, { childList: true });
 
-loadAll().then(() => { applyAll(); setTimeout(work, 2000); setTimeout(addToTools, 1500); });
+loadAll().then(async () => {
+ applyAll();
+ let n = 0;
+ while ((queue.length || running) && n < 40) { await sleep(60); n++; }
+ endBoot();
+ setTimeout(work, 1500);
+ setTimeout(addToTools, 1500);
+}).catch(() => endBoot());
 })();
