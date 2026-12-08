@@ -1,7 +1,7 @@
 (() => {
 const g = id => document.getElementById(id);
-const bar = document.querySelector('.bar'), list = g('list');
-if (!bar || !list) return;
+const list = g('list');
+if (!list) return;
 const sel = new Set();
 let on = false;
 
@@ -10,7 +10,7 @@ st.textContent = `
 #blkBar{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 14px);z-index:45;display:none;align-items:center;gap:8px;padding:10px 12px;border-radius:18px;background:rgba(18,18,42,.97);border:1px solid rgba(255,183,3,.4);box-shadow:0 10px 30px rgba(0,0,0,.5)}
 body.bulk #blkBar{display:flex}
 #blkBar .n{flex:1;font-weight:700;font-size:14px;min-width:0}
-#blkBar button{flex:none;border:0;border-radius:12px;padding:10px 14px;font-weight:700;font-size:13px;background:rgba(255,255,255,.1);color:var(--tx)}
+#blkBar button{flex:none;border:0;border-radius:12px;padding:10px 12px;font-weight:700;font-size:13px;background:rgba(255,255,255,.1);color:var(--tx)}
 #blkBar button.go{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#1a1100}
 #blkBar button:disabled{opacity:.4}
 body.bulk #hpUp{display:none!important}
@@ -26,8 +26,7 @@ body.bulk #list .item.blk-sel::before{content:'\\2713';background:var(--ac);bord
 `;
 document.head.appendChild(st);
 
-bar.insertAdjacentHTML('beforeend', `<button type='button' id='blkBtn' class='hp-btn'>Select</button>`);
-document.body.insertAdjacentHTML('beforeend', `<div id='blkBar'><span class='n' id='blkN'>0 selected</span><button type='button' id='blkAll'>Select All</button><button type='button' id='blkEdit' class='go' disabled>Edit</button></div>`);
+document.body.insertAdjacentHTML('beforeend', `<div id='blkBar'><span class='n' id='blkN'>0 selected</span><button type='button' id='blkAll'>Select All</button><button type='button' id='blkCancel'>Cancel</button><button type='button' id='blkEdit' class='go' disabled>Edit</button></div>`);
 
 const visibleIds = () => Array.from(list.querySelectorAll(':scope > .item')).filter(e => e.style.display !== 'none').map(e => e.dataset.id);
 
@@ -36,17 +35,16 @@ function mark() {
  g('blkN').textContent = sel.size + ' selected';
  g('blkEdit').disabled = !sel.size;
  const vis = visibleIds();
- g('blkAll').textContent = vis.length && vis.every(id => sel.has(id)) ? 'Clear' : 'Select All';
+ g('blkAll').textContent = vis.length && vis.every(id => sel.has(id)) ? 'Clear' : 'All';
 }
 function setOn(v) {
  on = v;
  document.body.classList.toggle('bulk', on);
  if (!on) sel.clear();
- g('blkBtn').textContent = on ? 'Cancel' : 'Select';
  mark();
 }
 
-g('blkBtn').addEventListener('click', () => setOn(!on));
+g('blkCancel').addEventListener('click', () => setOn(false));
 g('blkAll').addEventListener('click', () => {
  const vis = visibleIds();
  const all = vis.length && vis.every(id => sel.has(id));
@@ -67,6 +65,21 @@ document.addEventListener('click', e => {
 
 let raf = 0;
 new MutationObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(mark); }).observe(list, { childList: true });
+
+function addToTools() {
+ const b = document.querySelector('#stTools .st-b');
+ if (!b || g('tlBulk')) return;
+ b.insertAdjacentHTML('afterbegin', "<button type='button' class='btn sec full' id='tlBulk'>Bulk Edit Pops</button>");
+ g('tlBulk').addEventListener('click', () => {
+  const s = g('settings');
+  if (s && s.open) s.close();
+  setOn(true);
+  window.scrollTo(0, 0);
+ });
+}
+const gear = g('gear');
+if (gear) gear.addEventListener('click', () => setTimeout(addToTools, 450));
+setTimeout(addToTools, 1300);
 
 function dlg() {
  let d = g('blkDlg');
@@ -102,8 +115,7 @@ async function apply() {
  if (v('blk_status')) ch.status = v('blk_status');
  const m = g('blkMsg');
  if (!Object.keys(ch).length) { if (m) m.textContent = 'Nothing to change. Fill in at least one field.'; return; }
- const names = { theme: 'theme', collection: 'collection', type: 'type', status: 'status' };
- const what = Object.keys(ch).map(k => names[k] + ' to ' + (k === 'status' ? (ch[k] === 'want' ? 'Wishlist' : 'Owned') : ch[k])).join(', ');
+ const what = Object.keys(ch).map(k => k + ' to ' + (k === 'status' ? (ch[k] === 'want' ? 'Wishlist' : 'Owned') : ch[k])).join(', ');
  if (!confirm('Change ' + what + ' on ' + sel.size + ' Pops?')) return;
  const ids = new Set(sel);
  let n = 0;
