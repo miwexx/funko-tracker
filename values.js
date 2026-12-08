@@ -1,10 +1,12 @@
 (() => {
 const g = id => document.getElementById(id);
 const SKIP = 'funko_val_skip';
+const DAY = 86400000, STALE = 182 * DAY;
 const skips = () => { try { return new Set(JSON.parse(localStorage.getItem(SKIP) || '[]')); } catch (e) { return new Set(); } };
 const saveSkips = s => localStorage.setItem(SKIP, JSON.stringify(Array.from(s)));
 const noVal = i => !(parseFloat(i.value) > 0);
-const V = { queue: [], pos: 0, done: 0, skipped: 0, stats: null, calcMsg: '', paste: '', val: '', msg: '' };
+const stale = i => parseFloat(i.value) > 0 && (Date.now() - (i.valueAt || 0)) > STALE;
+const V = { mode: 'missing', queue: [], pos: 0, done: 0, skipped: 0, kept: 0, stats: null, calcMsg: '', paste: '', val: '', msg: '' };
 
 function dlg() {
  let d = g('valDlg');
@@ -22,12 +24,13 @@ function dlg() {
 }
 
 function head(cnt) {
- return "<div class='sh'><button class='back' data-v='stop' type='button'>\u2039 Back</button><b>Missing Values</b><span class='cnt' style='font-size:12px;color:var(--mut);width:70px;text-align:right'>" + esc(cnt) + "</span></div>";
+ return "<div class='sh'><button class='back' data-v='stop' type='button'>\u2039 Back</button><b>" + (V.mode === 'old' ? 'Old Values' : 'Missing Values') + "</b><span class='cnt' style='font-size:12px;color:var(--mut);width:70px;text-align:right'>" + esc(cnt) + "</span></div>";
 }
 function details(it) {
  const chips = [it.theme, it.type && it.type !== 'COMMON' ? it.type : '', it.status === 'want' ? 'Wishlist' : '', it.notes].filter(Boolean);
  return "<div class='bt-det'><div class='bt-n'>" + esc(it.name || '(no name)') + "</div><div class='bt-s'>" + (it.number ? '#' + esc(it.number) + ' \u00b7 ' : '') + esc(it.collection || 'No collection') + "</div>" +
-  (chips.length ? "<div class='bt-chips'>" + chips.map(c => "<span>" + esc(c) + "</span>").join('') + "</div>" : '') + "</div>";
+  (chips.length ? "<div class='bt-chips'>" + chips.map(c => "<span>" + esc(c) + "</span>").join('') + "</div>" : '') +
+  (V.mode === 'old' ? "<div class='bt-s' style='margin-top:6px'>Current value " + esc(money(it.value)) + (it.valueAt ? ' \u00b7 checked ' + esc(new Date(it.valueAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })) : ' \u00b7 never checked') + "</div>" : '') + "</div>";
 }
 
 function paint() {
@@ -46,12 +49,14 @@ function paint() {
   "<textarea id='vlPaste' rows='3' placeholder='Paste eBay sold results here'>" + esc(V.paste) + "</textarea>" +
   "<button class='btn sec full' type='button' data-v='calc' style='margin-top:8px'>Calculate Average</button>" + res +
   "<label style='margin-top:14px;display:block'>Value ($)<input id='vlIn' inputmode='decimal' autocomplete='off' value='" + esc(V.val) + "'></label>";
- const foot = "<button class='btn full' type='button' data-v='save'>Save Value</button><div class='bt-row' style='grid-template-columns:1fr 1fr'><button class='btn sec' type='button' data-v='skip'>Skip</button><button class='btn sec' type='button' data-v='stop'>Stop</button></div><div class='bt-st'>" + esc(V.msg || status()) + "</div>";
+ const keep = V.mode === 'old' ? "<button class='btn sec full' type='button' data-v='keep' style='margin-top:8px'>Keep Current Value (" + esc(money(it.value)) + ")</button>" : '';
+ const foot = "<button class='btn full' type='button' data-v='save'>Save New Value</button>" + keep + "<div class='bt-row' style='grid-template-columns:1fr 1fr'><button class='btn sec' type='button' data-v='skip'>Skip</button><button class='btn sec' type='button' data-v='stop'>Stop</button></div><div class='bt-st'>" + esc(V.msg || status()) + "</div>";
  dlg().innerHTML = "<div class='sheet bt'>" + head((V.pos + 1) + ' of ' + V.queue.length) + details(it) + "<div class='bt-body'>" + body + "</div><div class='bt-foot'>" + foot + "</div></div>";
 }
 function status() {
  const p = [];
  if (V.done) p.push(V.done + ' saved');
+ if (V.kept) p.push(V.kept + ' kept');
  if (V.skipped) p.push(V.skipped + ' skipped');
  return p.join(' \u00b7 ');
 }
@@ -87,10 +92,19 @@ async function onClick(e) {
   V.val = String(Math.round(V.stats.med * 100) / 100);
   paint();
  } else if (k === 'skip') {
-  const s = skips();
-  s.add(it.id);
-  saveSkips(s);
+  if (V.mode === 'missing') { const s = skips(); s.add(it.id); saveSkips(s); }
   V.skipped++;
+  next();
+ } else if (k === 'keep') {
+  const real = items.find(x => x.id === it.id);
+  if (real) {
+   real.valueAt = Date.now();
+   real.updated = Date.now();
+   await save();
+   markDirty(real.id, 'u');
+   cloudPush([real]).catch(() => {});
+   V.kept++;
+  }
   next();
  } else if (k === 'save') {
   const inp = g('vlIn');
@@ -99,6 +113,7 @@ async function onClick(e) {
   const real = items.find(x => x.id === it.id);
   if (real) {
    real.value = Math.round(n * 100) / 100;
+   real.valueAt = Date.now();
    real.updated = Date.now();
    if (real.review) { const miss = !real.name || real.name === '(no name)' || !real.number; if (!miss) delete real.review; }
    await save();
@@ -110,12 +125,19 @@ async function onClick(e) {
  }
 }
 
-function start() {
- const sk = skips();
- const q = items.filter(i => noVal(i) && !sk.has(i.id)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+function start(mode) {
+ V.mode = mode;
+ let q;
  const m = g('valMsg');
- if (!q.length) { if (m) m.textContent = 'Every Pop has a value' + (sk.size ? ' (apart from the ones you skipped).' : '.'); return; }
- V.queue = q; V.pos = 0; V.done = 0; V.skipped = 0; reset();
+ if (mode === 'old') {
+  q = items.filter(stale).sort((a, b) => ((a.valueAt || 0) - (b.valueAt || 0)) || String(a.name || '').localeCompare(String(b.name || '')));
+  if (!q.length) { if (m) m.textContent = 'Every value was checked in the last 6 months.'; return; }
+ } else {
+  const sk = skips();
+  q = items.filter(i => noVal(i) && !sk.has(i.id)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  if (!q.length) { if (m) m.textContent = 'Every Pop has a value' + (sk.size ? ' (apart from the ones you skipped).' : '.'); return; }
+ }
+ V.queue = q; V.pos = 0; V.done = 0; V.skipped = 0; V.kept = 0; reset();
  const d = dlg();
  if (!d.open) d.showModal();
  paint();
@@ -128,6 +150,8 @@ function refreshCard() {
  const miss = items.filter(noVal);
  const left = miss.filter(i => !sk.has(i.id)).length;
  e.textContent = miss.length + ' Pops have no value' + (sk.size ? ' (' + sk.size + ' skipped earlier, ' + left + ' left to go).' : '.');
+ const o = g('valOldInfo');
+ if (o) o.textContent = items.filter(stale).length + ' Pops have not had their value checked in 6 months. The app did not track this before, so every Pop starts as unchecked.';
  const r = g('valReset');
  if (r) r.hidden = !sk.size;
  const sub = g('stSubPhotos');
@@ -136,7 +160,7 @@ function refreshCard() {
 
 function addCard() {
  if (g('valBox')) { refreshCard(); return; }
- const html = "<div id='valBox'><div class='st-sub'>Missing Values</div><div class='note'>Goes through Pops with no value, one at a time. Open eBay sold listings, paste the results to get an average, or type a value yourself.</div><div id='valInfo' class='note'></div><button type='button' class='btn sec full' id='valStart'>Find Missing Values</button><button type='button' class='btn sec full' id='valReset' hidden>Bring Back Skipped Pops</button><div id='valMsg' class='note'></div></div>";
+ const html = "<div id='valBox'><div class='st-sub'>Missing Values</div><div class='note'>Goes through Pops with no value, one at a time. Open eBay sold listings, paste the results to get an average, or type a value yourself.</div><div id='valInfo' class='note'></div><button type='button' class='btn sec full' id='valStart'>Find Missing Values</button><button type='button' class='btn sec full' id='valReset' hidden>Bring Back Skipped Pops</button><div class='st-sub'>Old Values</div><div id='valOldInfo' class='note'></div><button type='button' class='btn sec full' id='valOldStart'>Check Old Values</button><div id='valMsg' class='note'></div></div>";
  const sec = document.querySelector('#stWrap .st-sec[data-k="photos"]');
  if (sec) {
   const t = sec.querySelector('.tt b');
@@ -147,7 +171,8 @@ function addCard() {
   if (!pad) return;
   pad.insertAdjacentHTML('beforeend', "<div class='card'>" + html + "</div>");
  }
- g('valStart').addEventListener('click', start);
+ g('valStart').addEventListener('click', () => start('missing'));
+ g('valOldStart').addEventListener('click', () => start('old'));
  g('valReset').addEventListener('click', () => { saveSkips(new Set()); refreshCard(); const m = g('valMsg'); if (m) m.textContent = 'Skipped Pops will show up again.'; });
  refreshCard();
 }
