@@ -11,7 +11,7 @@
 <link rel='stylesheet' href='style.css'>
 <style>
 input,textarea{font-size:16px}
-.cutboot #list img.thumb:not(.cutx),.cutboot #hmRec .im img:not(.cutx){opacity:0}
+.cutboot #list img.thumb:not(.cutx),.cutboot #hmRec .im img:not(.cutx){opacity:0!important;transition:none!important}
 #list img.thumb,#hmRec .im img{transition:opacity .2s}
 #login{background:#0d0b24}
 #login,#login[open]{animation:none!important;transition:none!important;transform:none!important}
@@ -37,7 +37,7 @@ input,textarea{font-size:16px}
 .lg-msg{min-height:18px;margin-top:4px;font-size:13px;color:#ff9a9a;text-align:center}
 .lg-msg.ok{color:var(--ok)}
 </style>
-<script>try{if(localStorage.getItem('funko_cut_on')!=='0'){document.documentElement.classList.add('cutboot');setTimeout(function(){document.documentElement.classList.remove('cutboot')},3500)}}catch(e){}</script>
+<script>try{if(localStorage.getItem('funko_cut_on')!=='0'){document.documentElement.classList.add('cutboot');setTimeout(function(){document.documentElement.classList.remove('cutboot')},6500)}}catch(e){}</script>
 <title>Vitrine</title>
 </head><body>
 <header class='top'><div><h1>Vitrine</h1><div class='sub' id='sub'>Your Pop Collection</div></div><div class='hb'><button id='infoBtn' class='icon' aria-label='Summary'>📊</button><button id='gear' class='icon' aria-label='Settings'>⚙︎</button></div></header>

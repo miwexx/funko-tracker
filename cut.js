@@ -18,7 +18,7 @@ function hash(s) {
 const CUT = new Map();
 const READY = new Map();
 const URLS = new Map();
-let db = null;
+let db = null, cLoaded = false;
 ['funko-cuts', 'funko-cuts2', 'funko-cuts3'].forEach(n => { try { indexedDB.deleteDatabase(n); } catch (e) {} });
 function openDb() {
  return new Promise(ok => {
@@ -30,20 +30,25 @@ function openDb() {
   } catch (e) { ok(null); }
  });
 }
-function readStore(name, fn) {
+function readAll(name) {
  return new Promise(ok => {
   try {
-   const rq = db.transaction(name).objectStore(name).openCursor();
-   rq.onsuccess = () => { const c = rq.result; if (c) { fn(c.key, c.value); c.continue(); } else ok(); };
-   rq.onerror = () => ok();
-  } catch (e) { ok(); }
+   const st = db.transaction(name).objectStore(name);
+   const rk = st.getAllKeys(), rv = st.getAll();
+   rv.onsuccess = () => { const keys = rk.result || [], vals = rv.result || []; ok({ keys, vals }); };
+   rv.onerror = () => ok({ keys: [], vals: [] });
+  } catch (e) { ok({ keys: [], vals: [] }); }
  });
 }
-async function loadAll() {
+async function loadThumbs() {
  db = await openDb();
  if (!db) return;
- await readStore('c', (k, v) => CUT.set(k, v));
- await readStore('u', (k, v) => { try { const u = URL.createObjectURL(v); READY.set(k, u); URLS.set(k, Promise.resolve(u)); } catch (e) {} });
+ const r = await readAll('u');
+ r.keys.forEach((k, i) => { try { const u = URL.createObjectURL(r.vals[i]); READY.set(k, u); URLS.set(k, Promise.resolve(u)); } catch (e) {} });
+}
+async function loadMasks() {
+ if (db) { const r = await readAll('c'); r.keys.forEach((k, i) => CUT.set(k, r.vals[i])); }
+ cLoaded = true;
 }
 function idbPut(store, k, v) { if (db) { try { db.transaction(store, 'readwrite').objectStore(store).put(v, k); } catch (e) {} } }
 function idbDel(store, k) { if (db) { try { db.transaction(store, 'readwrite').objectStore(store).delete(k); } catch (e) {} } }
@@ -162,9 +167,9 @@ async function makeMask(src, opt) {
   sizes[nl] = cnt;
  }
  if (!nl) return '';
- let big = 0;
- for (let l = 1; l <= nl; l++) if (sizes[l] > big) big = sizes[l];
- for (let i = 0; i < N; i++) if (!bg[i] && sizes[lab[i]] < big * 0.15) bg[i] = 1;
+ let big0 = 0;
+ for (let l = 1; l <= nl; l++) if (sizes[l] > big0) big0 = sizes[l];
+ for (let i = 0; i < N; i++) if (!bg[i] && sizes[lab[i]] < big0 * 0.15) bg[i] = 1;
  let fg = 0;
  for (let i = 0; i < N; i++) if (!bg[i]) fg++;
  const frac = fg / N;
@@ -214,9 +219,11 @@ function has(src) {
 }
 const bucket = ms => ms <= 180 ? 160 : ms <= 400 ? 280 : 900;
 function getSync(src, ms) {
- if (!has(src)) return null;
+ if (!src || !on()) return null;
  if (isPng(src)) return src;
- return READY.get(hash(src) + '|' + bucket(ms)) || null;
+ const k = hash(src);
+ if (badSet().has(k)) return null;
+ return READY.get(k + '|' + bucket(ms)) || null;
 }
 const big = [];
 function get(src, ms) {
@@ -290,10 +297,11 @@ function applyAll() {
  if (!on()) return;
  const map = new Map(items.map(i => [i.id, i]));
  const handle = (im, it, ms) => {
-  if (!im || im.dataset.cx || !it || !it.photo || isPng(it.photo) || !has(it.photo)) return;
-  im.dataset.cx = '1';
+  if (!im || im.dataset.cx || !it || !it.photo || isPng(it.photo)) return;
   const u = getSync(it.photo, ms);
-  if (u) { swap(im, u); return; }
+  if (u) { im.dataset.cx = '1'; swap(im, u); return; }
+  if (!cLoaded || !has(it.photo)) return;
+  im.dataset.cx = '1';
   queue.push([im, it.photo, ms]);
  };
  document.querySelectorAll('#list .item').forEach(el => handle(el.querySelector('img.thumb'), map.get(el.dataset.id), 320));
@@ -320,7 +328,7 @@ function prune() {
  });
 }
 async function work() {
- if (working || !on()) return;
+ if (working || !on() || !cLoaded) return;
  working = true;
  try {
   const seen = new Set(), todo = [];
@@ -421,12 +429,25 @@ if (rec) new MutationObserver(sched).observe(rec, { childList: true });
 let wt = 0;
 if (lst) new MutationObserver(() => { clearTimeout(wt); wt = setTimeout(work, 4000); }).observe(lst, { childList: true });
 
-loadAll().then(async () => {
+// Keep photos hidden until the list is drawn and every cached cutout has been swapped in
+async function boot() {
+ await loadThumbs();
  applyAll();
- let n = 0;
- while ((queue.length || running) && n < 40) { await sleep(60); n++; }
+ const t0 = Date.now();
+ const maskP = loadMasks();
+ while (Date.now() - t0 < 5200) {
+  applyAll();
+  const rows = document.querySelectorAll('#list .item').length;
+  const ready = rows > 0 || Date.now() - t0 > 2500;
+  if (ready && !queue.length && !running) break;
+  await sleep(50);
+ }
+ await maskP;
+ applyAll();
+ await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
  endBoot();
  setTimeout(work, 1500);
  setTimeout(addToTools, 1500);
-}).catch(() => endBoot());
+}
+boot().catch(() => { cLoaded = true; endBoot(); });
 })();
